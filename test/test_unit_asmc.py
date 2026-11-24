@@ -218,6 +218,48 @@ class TestASMCDecodePairsAPI(unittest.TestCase):
         with self.assertRaises(ValueError):
             asmc.decode_pairs_parallel([1, 2], [3, 4], n_threads=2)
 
+    def test_results_keep_the_values_of_their_own_decode(self):
+        input_files_root = str(data_dir / 'examples' / 'asmc' / 'exampleFile.n300.array')
+        dq_file = str(data_dir / 'decoding_quantities' / '30-100-2000_CEU.decodingQuantities.gz')
+
+        asmc = ASMC(input_files_root, dq_file)
+        asmc.decode_pairs([1, 2], [3, 4])
+        expected = np.array(asmc.get_copy_of_results().per_pair_posterior_means)
+        means_view = asmc.get_ref_of_results().per_pair_posterior_means
+
+        # The same number of pairs used to overwrite the view's values in place
+        asmc.decode_pairs([5, 6], [7, 8])
+        np.testing.assert_array_equal(means_view, expected)
+
+        # More pairs used to reallocate the results, leaving the view pointing at freed memory
+        asmc.decode_pairs([5, 6, 7], [8, 9, 10])
+        np.testing.assert_array_equal(means_view, expected)
+        self.assertEqual(asmc.get_ref_of_results().per_pair_posterior_means.shape[0], 3)
+
+    def test_an_output_switched_off_is_not_left_from_the_previous_decode(self):
+        input_files_root = str(data_dir / 'examples' / 'asmc' / 'exampleFile.n300.array')
+        dq_file = str(data_dir / 'decoding_quantities' / '30-100-2000_CEU.decodingQuantities.gz')
+
+        asmc = ASMC(input_files_root, dq_file)
+        asmc.set_store_per_pair_map(True)
+        asmc.decode_pairs([1, 2], [3, 4])
+        self.assertEqual(asmc.get_copy_of_results().per_pair_MAPs.shape[0], 2)
+
+        asmc.set_store_per_pair_map(False)
+        asmc.decode_pairs([1, 2], [3, 4])
+        self.assertEqual(asmc.get_copy_of_results().per_pair_MAPs.size, 0)
+
+    def test_first_site_can_be_passed_by_keyword(self):
+        input_files_root = str(data_dir / 'examples' / 'asmc' / 'exampleFile.n300.array')
+        dq_file = str(data_dir / 'decoding_quantities' / '30-100-2000_CEU.decodingQuantities.gz')
+
+        # `from` is a Python keyword, so the argument is named from_, as in cluster_chunk
+        asmc = ASMC(input_files_root, dq_file)
+        asmc.decode_pairs([1, 2], [3, 4], from_=100, to=110)
+        self.assertEqual(asmc.get_copy_of_results().per_pair_posterior_means.shape, (2, 10))
+        asmc.decode_pairs_parallel([1, 2], [3, 4], from_=100, to=120, n_threads=1)
+        self.assertEqual(asmc.get_copy_of_results().per_pair_posterior_means.shape, (2, 20))
+
 
 if __name__ == "__main__":
     unittest.main()

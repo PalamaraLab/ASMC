@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -137,8 +138,10 @@ class HMM
   FileUtils::AutoGzOfstream foutPosteriorMeanPerPair;
   FileUtils::AutoGzOfstream foutMAPPerPair;
 
-  // output when decoding specific pairs
-  DecodePairsReturnStruct m_decodePairsReturnStruct;
+  // Output when decoding specific pairs. startDecodePairsResults replaces it with a new struct for each call rather
+  // than resizing it, so results shared by shareDecodePairsReturnStruct (to Python) keep the values of the call that
+  // made them, and arrays viewing them never point at freed memory.
+  std::shared_ptr<DecodePairsReturnStruct> m_decodePairsReturnStruct = std::make_shared<DecodePairsReturnStruct>();
 
   // output options
   bool m_storePerPairPosteriorMean = false;
@@ -305,6 +308,16 @@ public:
 
   /// get the struct holding return values for each pair decoded using decodePairs()
   DecodePairsReturnStruct& getDecodePairsReturnStruct();
+
+  /// Share ownership of the current results, so that they outlive later calls to startDecodePairsResults
+  std::shared_ptr<DecodePairsReturnStruct> shareDecodePairsReturnStruct();
+
+  /**
+   * Start new results for decoding the given pairs over numSites sites, sized for the outputs that are switched on.
+   * The previous results are released rather than overwritten, so any shared copy of them stays valid and unchanged.
+   */
+  void startDecodePairsResults(const std::vector<unsigned long>& hapIndicesA,
+                               const std::vector<unsigned long>& hapIndicesB, long int numSites);
 
   /// finish decoding pairs
   ///

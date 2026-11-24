@@ -761,14 +761,14 @@ void HMM::storeBatchSummaries(const std::vector<PairBatch>& batches, const std::
       const auto outRow = static_cast<Eigen::Index>(batch.firstPair + pairInBatch);
       const auto batchRow = static_cast<Eigen::Index>(pairInBatch);
 
-      m_decodePairsReturnStruct.perPairIndices.at(outRow) = std::make_tuple(
+      m_decodePairsReturnStruct->perPairIndices.at(outRow) = std::make_tuple(
           asmc::dipToHapId(obs.iInd, obs.iHap), asmc::indPlusHapToCombinedId(data.IIDList.at(obs.iInd), obs.iHap),
           asmc::dipToHapId(obs.jInd, obs.jHap), asmc::indPlusHapToCombinedId(data.IIDList.at(obs.jInd), obs.jHap));
       if (m_storePerPairPosteriorMean) {
-        m_decodePairsReturnStruct.perPairPosteriorMeans.row(outRow) = summaries[batchIdx].posteriorMeans.row(batchRow);
+        m_decodePairsReturnStruct->perPairPosteriorMeans.row(outRow) = summaries[batchIdx].posteriorMeans.row(batchRow);
       }
       if (m_storePerPairMAP) {
-        m_decodePairsReturnStruct.perPairMAPs.row(outRow) = summaries[batchIdx].maps.row(batchRow);
+        m_decodePairsReturnStruct->perPairMAPs.row(outRow) = summaries[batchIdx].maps.row(batchRow);
       }
     }
   }
@@ -1507,7 +1507,7 @@ void HMM::writePerPairOutput(int actualBatchSize, int paddedBatchSize, const vec
             posteriors(batchIdx)(k, offset) = postValue;
           }
           if (m_storeSumOfPosterior) {
-            m_decodePairsReturnStruct.sumOfPosteriors(k, offset) += postValue;
+            m_decodePairsReturnStruct->sumOfPosteriors(k, offset) += postValue;
           }
         }
       }
@@ -1547,7 +1547,7 @@ void HMM::writePerPairOutput(int actualBatchSize, int paddedBatchSize, const vec
     for (int batchIdx = 0; batchIdx < actualBatchSize; ++batchIdx) {
 
       // Get the index: this is the row we need to write into
-      const auto outIdx = static_cast<Eigen::Index>(m_decodePairsReturnStruct.getNumWritten());
+      const auto outIdx = static_cast<Eigen::Index>(m_decodePairsReturnStruct->getNumWritten());
 
       // Record the index information
       unsigned long hapA = asmc::dipToHapId(obsBatch[batchIdx].iInd, obsBatch[batchIdx].iHap);
@@ -1557,22 +1557,22 @@ void HMM::writePerPairOutput(int actualBatchSize, int paddedBatchSize, const vec
       std::string indIdB =
           asmc::indPlusHapToCombinedId(data.IIDList.at(obsBatch[batchIdx].jInd), obsBatch[batchIdx].jHap);
 
-      m_decodePairsReturnStruct.perPairIndices.at(outIdx) = std::make_tuple(hapA, indIdA, hapB, indIdB);
+      m_decodePairsReturnStruct->perPairIndices.at(outIdx) = std::make_tuple(hapA, indIdA, hapB, indIdB);
 
       if (m_storePerPairPosterior) {
-        m_decodePairsReturnStruct.perPairPosteriors.at(outIdx) = posteriors(batchIdx);
+        m_decodePairsReturnStruct->perPairPosteriors.at(outIdx) = posteriors(batchIdx);
       }
 
       if (m_storePerPairPosteriorMean) {
-        m_decodePairsReturnStruct.perPairPosteriorMeans.row(outIdx) = meanPost.row(batchIdx);
+        m_decodePairsReturnStruct->perPairPosteriorMeans.row(outIdx) = meanPost.row(batchIdx);
       }
 
       if (m_storePerPairPosteriorMean) {
-        m_decodePairsReturnStruct.perPairMAPs.row(outIdx) = MAP.row(batchIdx);
+        m_decodePairsReturnStruct->perPairMAPs.row(outIdx) = MAP.row(batchIdx);
       }
 
       // Increment
-      m_decodePairsReturnStruct.incrementNumWritten();
+      m_decodePairsReturnStruct->incrementNumWritten();
     }
   }
 
@@ -1852,7 +1852,21 @@ const DecodingQuantities& HMM::getDecodingQuantities() const
 
 DecodePairsReturnStruct& HMM::getDecodePairsReturnStruct()
 {
+  return *m_decodePairsReturnStruct;
+}
+
+std::shared_ptr<DecodePairsReturnStruct> HMM::shareDecodePairsReturnStruct()
+{
   return m_decodePairsReturnStruct;
+}
+
+void HMM::startDecodePairsResults(const std::vector<unsigned long>& hapIndicesA,
+                                  const std::vector<unsigned long>& hapIndicesB, const long int numSites)
+{
+  m_decodePairsReturnStruct = std::make_shared<DecodePairsReturnStruct>();
+  m_decodePairsReturnStruct->initialise(hapIndicesA, hapIndicesB, numSites, m_decodingQuant.states,
+                                        m_storePerPairPosterior, m_storeSumOfPosterior, m_storePerPairPosteriorMean,
+                                        m_storePerPairMAP);
 }
 
 void HMM::updateOutputStructures() {

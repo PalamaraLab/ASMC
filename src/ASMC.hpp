@@ -21,6 +21,7 @@
 #include "DecodingParams.hpp"
 #include "HMM.hpp"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -96,7 +97,11 @@ public:
 
   DecodePairsReturnStruct getCopyOfResults();
 
+  /// The results of the last decode. The reference is to that decode's results, which the next decode releases.
   const DecodePairsReturnStruct& getRefOfResults();
+
+  /// Share ownership of the last decode's results, which stay valid and unchanged after later decodes
+  std::shared_ptr<DecodePairsReturnStruct> shareResults();
 
   const std::vector<float>& getExpectedTimes();
 

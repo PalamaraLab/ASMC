@@ -103,6 +103,27 @@ class TestFromArrays(unittest.TestCase):
         with self.assertRaises(ValueError):
             ASMC.from_arrays(self.geno, self.phys, self.gen, dq_file, decoding_mode="seq")
 
+    def test_from_arrays_rejects_decreasing_positions(self):
+        """from_arrays should reject physical or genetic positions that decrease, naming the site."""
+        phys = self.phys.copy()
+        phys[11] = phys[10] - 1
+        with self.assertRaisesRegex(ValueError, 'site 11'):
+            ASMC.from_arrays(self.geno, phys, self.gen, dq_file)
+
+        gen = self.gen.copy()
+        gen[11] = gen[10] - 1e-4
+        with self.assertRaisesRegex(ValueError, 'site 11'):
+            ASMC.from_arrays(self.geno, self.phys, gen, dq_file)
+
+    def test_from_arrays_accepts_equal_neighbouring_positions(self):
+        """Two sites may share a position, as in the file reader."""
+        phys = self.phys.copy()
+        gen = self.gen.copy()
+        phys[11] = phys[10]
+        gen[11] = gen[10]
+        asmc = ASMC.from_arrays(self.geno, phys, gen, dq_file)
+        self.assertEqual(asmc.get_num_sites(), self.n_sites)
+
 
 class TestFromCounts(unittest.TestCase):
     """Test ASMC.from_counts + load_genotypes streaming."""
@@ -187,6 +208,13 @@ class TestFromCounts(unittest.TestCase):
             dac[5] = bad_count
             with self.assertRaises(ValueError):
                 ASMC.from_counts(dac, self.tsc, self.phys, self.gen, dq_file)
+
+    def test_from_counts_rejects_decreasing_positions(self):
+        """from_counts should reject positions that decrease, as from_arrays does."""
+        phys = self.phys.copy()
+        phys[11] = phys[10] - 1
+        with self.assertRaisesRegex(ValueError, 'site 11'):
+            ASMC.from_counts(self.dac, self.tsc, phys, self.gen, dq_file)
 
     def test_load_genotypes_updates_sample_size_and_pairs(self):
         """After load_genotypes, the sample sizes and decode_pairs() with no arguments should see the loaded samples."""

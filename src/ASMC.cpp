@@ -157,9 +157,7 @@ void ASMC::ASMC::decodePairs(const std::vector<unsigned long>& hapIndicesA,
   }
 
   const long int seqLen = to > from ? to - from : data().sites;
-  mHmm.getDecodePairsReturnStruct().initialise(
-      hapIndicesA, hapIndicesB, seqLen, mHmm.getDecodingQuantities().states, mHmm.getStorePerPairPosterior(),
-      mHmm.getStoreSumOfPosterior(), mHmm.getStorePerPairPosteriorMean(), mHmm.getStorePerPairMap());
+  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, seqLen);
   mHmm.decodeHapPairs(hapIndicesA, hapIndicesB, from, to, cmBurnIn);
   mHmm.finishDecoding();
   mHmm.getDecodePairsReturnStruct().finaliseCalculations();
@@ -175,9 +173,7 @@ void ASMC::ASMC::decodePairsParallel(const std::vector<unsigned long>& hapIndice
                     hapIndicesB.size()));
   }
   const long int seqLen = to > from ? to - from : data().sites;
-  mHmm.getDecodePairsReturnStruct().initialise(
-      hapIndicesA, hapIndicesB, seqLen, mHmm.getDecodingQuantities().states, mHmm.getStorePerPairPosterior(),
-      mHmm.getStoreSumOfPosterior(), mHmm.getStorePerPairPosteriorMean(), mHmm.getStorePerPairMap());
+  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, seqLen);
   mHmm.decodeHapPairsParallel(hapIndicesA, hapIndicesB, from, to, cmBurnIn, nThreads);
   mHmm.getDecodePairsReturnStruct().finaliseCalculations();
 }
@@ -218,6 +214,11 @@ DecodePairsReturnStruct ASMC::ASMC::getCopyOfResults()
 const DecodePairsReturnStruct& ASMC::ASMC::getRefOfResults()
 {
   return mHmm.getDecodePairsReturnStruct();
+}
+
+std::shared_ptr<DecodePairsReturnStruct> ASMC::ASMC::shareResults()
+{
+  return mHmm.shareDecodePairsReturnStruct();
 }
 
 const std::vector<float>& ASMC::ASMC::getExpectedTimes()

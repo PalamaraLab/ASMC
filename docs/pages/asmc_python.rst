@@ -93,6 +93,11 @@ parameters you can instead create the ASMC object with an instance of
 
    asmc = ASMC(params)
 
+The constructor checks the parameters and fills in the values derived
+from them, such as the decoding mode. If you instead start from
+``DecodingParams()`` and set its attributes, call
+``params.processOptions()`` before using it.
+
 You can specify the outputs that will be calculated with the following
 methods (with defaults indicated):
 
@@ -123,6 +128,10 @@ are three different signatures available:
    asmc.decode_pairs(a_str, b_str)   # two lists of haplotype IDs, with _1 and _2 indicating the haplotype
    asmc.decode_pairs()               # <-- decode all pairs in the dataset
 
+Each signature also takes ``from_`` and ``to``, to decode sites
+``[from_, to)`` only (``from`` is a Python keyword, hence the
+underscore), and ``cm_burn_in``.
+
 The results can then be accessed either by copy or reference:
 
 .. code:: python
@@ -130,11 +139,9 @@ The results can then be accessed either by copy or reference:
    return_vals = asmc.get_copy_of_results()
    return_vals_ref = asmc.get_ref_of_results()
 
-Getting the values by reference is safe if you are only planning to call
-``decode_pairs`` once, or if you are performing calculations that do not
-require the results to persist after the first call to ``decode_pairs``.
-If you call ``decode_pairs`` multiple times, the results will be
-overwritten, so you should ensure you get results by copy.
+Getting the values by reference avoids copying them. Either way, the
+results belong to the call to ``decode_pairs`` that made them: a later
+call starts new results, and does not change or invalidate earlier ones.
 
 DecodePairsReturnStruct
 ~~~~~~~~~~~~~~~~~~~~~~~

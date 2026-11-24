@@ -39,6 +39,8 @@ DecodingParams::DecodingParams()
       noBatches(false), doPosteriorSums(false), doPerPairPosteriorMean(false), expectedCoalTimesFile(""),
       withinOnly(false), doMajorMinorPosteriorSums(false), doPerPairMAP(false)
 {
+  // Set the decoding mode and folding from decodingModeString and useAncestral, as the other constructors do
+  resolveDecodingMode();
 }
 
 DecodingParams::DecodingParams(std::string _inFileRoot, std::string _decodingQuantFile, std::string _outFileRoot,
