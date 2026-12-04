@@ -54,8 +54,8 @@ public:
   int jobs = 1;
   int jobInd = 1;
   std::string decodingModeString = "array";
-  DecodingModeOverall decodingModeOverall;
-  DecodingMode decodingMode;
+  DecodingModeOverall decodingModeOverall = DecodingModeOverall::array;
+  DecodingMode decodingMode = DecodingMode::arrayFolded;
   bool decodingSequence = false;
   bool foldData = false;
   bool usingCSFS = false;
@@ -142,8 +142,8 @@ public:
   bool printDecodingParams();
 
   /**
-   * Constructor requiring only an input file root with all other parameters set to sensible defaults.
-   * Decoding quantities will be generated if they are not specified and do not exist in the input file directory.
+   * Default parameters (array mode, folded), to be set field by field. After changing fields, call processOptions
+   * (ASMC) or validateParamsFastSMC (FastSMC) to check them and fill in the values derived from them.
    */
   DecodingParams();
 

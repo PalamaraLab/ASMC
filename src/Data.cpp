@@ -45,6 +45,30 @@
 using namespace std;
 namespace fs = std::filesystem;
 
+namespace
+{
+
+/**
+ * Check that positions do not decrease from one site to the next; equal neighbours are allowed.
+ * @param kind the kind of position for the message, e.g. "physical"
+ * @param unit the unit of the positions for the message, e.g. "bp"
+ * @throws std::invalid_argument naming the first site whose position is below the previous site's
+ */
+template <typename Position>
+void checkDoesNotDecrease(const std::vector<Position>& positions, const std::string& kind, const std::string& unit)
+{
+  const auto firstOutOfOrder = std::is_sorted_until(positions.begin(), positions.end());
+  if (firstOutOfOrder != positions.end()) {
+    const auto site = std::distance(positions.begin(), firstOutOfOrder);
+    throw std::invalid_argument(fmt::format("{} positions must not decrease, but site {} is at {} {}, after {} {} at "
+                                            "site {}",
+                                            kind, site, *firstOutOfOrder, unit, *(firstOutOfOrder - 1), unit,
+                                            site - 1));
+  }
+}
+
+} // namespace
+
 Data::Data(const DecodingParams& params)
 {
   // Copy the DecodingParams that we need
@@ -121,6 +145,7 @@ Data::Data(int numSites, unsigned long numDiploidSamples,
 
   physicalPositions = std::move(physPos);
   geneticPositions = std::move(genPos);
+  checkPositionsDoNotDecrease();
   computeRecombinationRates();
 
   // Count the 1s at each site, folding to the minor allele if requested. haplotypes is laid out [site * numHaps + hap].
@@ -157,6 +182,7 @@ Data::Data(std::vector<int> derivedCounts, std::vector<int> totalCounts,
   geneticPositions = std::move(genPos);
   derivedAlleleCounts = std::move(derivedCounts);
   totalSamplesCount = std::move(totalCounts);
+  checkPositionsDoNotDecrease();
   computeRecombinationRates();
 
   if (totalSamplesCount.size() != derivedAlleleCounts.size()) {
@@ -243,6 +269,12 @@ void Data::computeRecombinationRates()
   if (sites > 1) {
     recRateAtMarker.at(0) = recRateAtMarker.at(1);
   }
+}
+
+void Data::checkPositionsDoNotDecrease() const
+{
+  checkDoesNotDecrease(physicalPositions, "Physical", "bp");
+  checkDoesNotDecrease(geneticPositions, "Genetic", "Morgans");
 }
 
 void Data::clearGenotypes()

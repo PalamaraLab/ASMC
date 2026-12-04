@@ -84,7 +84,7 @@ The following parameters can be set:
 
    params.decodingQuantFile = dq_file
    params.inFileRoot = input_files_root
-   params.map_file = map_file  # Optional override for .map file, if not in input_files_root
+   params.mapFile = map_file  # Optional override for .map file, if not in input_files_root
    params.outFileRoot = output_files_root
    params.decodingModeString = 'array'
    params.usingCSFS = True
@@ -100,6 +100,12 @@ The following parameters can be set:
    params.doPerPairMAP = True
    params.doPerPairPosteriorMean = True
    params.hashingOnly = False
+
+   # Hashing options, as on the command line (defaults shown)
+   params.skip = 0.0      # Skip words with (seeds/samples) less than this value
+   params.min_maf = 0.0   # Minimum minor allele frequency
+   params.gap = 1         # Allowed gaps
+   params.max_seeds = 0   # Dynamic hash seed cutoff (0 is off)
 
 ..
 

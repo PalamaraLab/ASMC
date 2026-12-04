@@ -30,6 +30,7 @@
 #include <pybind11/stl_bind.h>
 
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -106,7 +107,8 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def_readwrite("sites", &DecodingReturnValues::sites)
       .def_readwrite("states", &DecodingReturnValues::states)
       .def_readwrite("siteWasFlippedDuringFolding", &DecodingReturnValues::siteWasFlippedDuringFolding);
-  py::class_<DecodePairsReturnStruct>(m, "DecodePairsReturnStruct")
+  // Held by shared_ptr so that get_ref_of_results can share a decode's results, which then outlive later decodes
+  py::class_<DecodePairsReturnStruct, std::shared_ptr<DecodePairsReturnStruct>>(m, "DecodePairsReturnStruct")
       .def_readwrite("per_pair_indices", &DecodePairsReturnStruct::perPairIndices,
                      py::return_value_policy::reference_internal)
       .def_readwrite("per_pair_posteriors", &DecodePairsReturnStruct::perPairPosteriors,
@@ -152,6 +154,11 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def_readwrite("ascertainedCSFSmap", &DecodingQuantities::ascertainedCSFSmap)
       .def_readwrite("foldedAscertainedCSFSmap", &DecodingQuantities::foldedAscertainedCSFSmap);
   py::class_<DecodingParams>(m, "DecodingParams")
+      // The FastSMC constructor comes first, and its flag has no default, so that DecodingParams(root, dq, out, True)
+      // selects it. pybind11 tries overloads in order, and a bool is a Python int, so the ASMC constructor below would
+      // otherwise take True as jobs. An int such as 4 is not a bool, so it still selects the ASMC constructor.
+      .def(py::init<std::string, std::string, std::string, bool>(), "in_file_root"_a, "dq_file"_a, "out_file_root"_a,
+           "FastSMC"_a)
       .def(py::init<std::string, std::string, std::string, int, int, std::string, bool, bool, bool, bool, float, bool,
                     bool, bool, std::string, bool, bool, bool, std::string>(),
            "in_file_root"_a, "dq_file"_a, "out_file_root"_a = "", "jobs"_a = 1, "job_ind"_a = 1,
@@ -162,8 +169,7 @@ PYBIND11_MODULE(asmc_python_bindings, m)
            "within_only"_a = false, "do_major_minor_posterior_sums"_a = false, "do_per_pair_MAP"_a = false,
            "map_file"_a = "")
       .def(py::init<>())
-      .def(py::init<std::string, std::string, std::string, bool>(), "in_file_root"_a, "dq_file"_a,
-           "out_file_root"_a, "FastSMC"_a = true)
+      .def("processOptions", &DecodingParams::processOptions)
       .def("validateParamsFastSMC", &DecodingParams::validateParamsFastSMC)
       .def("print_decoding_params", &DecodingParams::printDecodingParams)
       .def_readwrite("inFileRoot", &DecodingParams::inFileRoot)
@@ -173,6 +179,7 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def_readwrite("jobs", &DecodingParams::jobs)
       .def_readwrite("jobInd", &DecodingParams::jobInd)
       .def_readwrite("decodingModeString", &DecodingParams::decodingModeString)
+      .def_readwrite("decodingModeOverall", &DecodingParams::decodingModeOverall)
       .def_readwrite("decodingMode", &DecodingParams::decodingMode)
       .def_readwrite("decodingSequence", &DecodingParams::decodingSequence)
       .def_readwrite("foldData", &DecodingParams::foldData)
@@ -185,6 +192,11 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def_readwrite("recallThreshold", &DecodingParams::recallThreshold)
       .def_readwrite("min_m", &DecodingParams::min_m)
       .def_readwrite("hashing", &DecodingParams::hashing)
+      .def_readwrite("hashingOnly", &DecodingParams::hashingOnly)
+      .def_readwrite("skip", &DecodingParams::skip)
+      .def_readwrite("gap", &DecodingParams::gap)
+      .def_readwrite("max_seeds", &DecodingParams::max_seeds)
+      .def_readwrite("min_maf", &DecodingParams::min_maf)
       .def_readwrite("FastSMC", &DecodingParams::FastSMC)
       .def_readwrite("BIN_OUT", &DecodingParams::BIN_OUT)
       .def_readwrite("useKnownSeed", &DecodingParams::useKnownSeed)
@@ -265,19 +277,24 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def("get_physical_positions", &ASMC::ASMC::getPhysicalPositions)
       .def("get_genetic_positions", &ASMC::ASMC::getGeneticPositions)
       .def("decode_all_in_job", &ASMC::ASMC::decodeAllInJob)
-      .def("decode_pairs", py::overload_cast<unsigned, unsigned, float>(&ASMC::ASMC::decodePairs), "from"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5)
+      // The first site is named from_, as in cluster_chunk, because `from` is a Python keyword and could not be passed
+      // by name
+      .def("decode_pairs", py::overload_cast<unsigned, unsigned, float>(&ASMC::ASMC::decodePairs), "from_"_a = 0,
+           "to"_a = 0, "cm_burn_in"_a = 0.5)
       .def("decode_pairs",
-           py::overload_cast<const std::vector<unsigned long>&, const std::vector<unsigned long>&, unsigned, unsigned, float>(
-               &ASMC::ASMC::decodePairs),
-           "hap_indices_a"_a, "hap_indices_b"_a, "from"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5)
-      .def(
-          "decode_pairs",
-          py::overload_cast<const std::vector<std::string>&, const std::vector<std::string>&, unsigned, unsigned, float>(&ASMC::ASMC::decodePairs),
-          "hap_ids_a"_a, "hap_ids_b"_a, "from"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5)
-      .def("decode_pairs_parallel", &ASMC::ASMC::decodePairsParallel,
-           "hap_indices_a"_a, "hap_indices_b"_a, "from"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5, "n_threads"_a = 4)
+           py::overload_cast<const std::vector<unsigned long>&, const std::vector<unsigned long>&, unsigned, unsigned,
+                             float>(&ASMC::ASMC::decodePairs),
+           "hap_indices_a"_a, "hap_indices_b"_a, "from_"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5)
+      .def("decode_pairs",
+           py::overload_cast<const std::vector<std::string>&, const std::vector<std::string>&, unsigned, unsigned,
+                             float>(&ASMC::ASMC::decodePairs),
+           "hap_ids_a"_a, "hap_ids_b"_a, "from_"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5)
+      .def("decode_pairs_parallel", &ASMC::ASMC::decodePairsParallel, "hap_indices_a"_a, "hap_indices_b"_a,
+           "from_"_a = 0, "to"_a = 0, "cm_burn_in"_a = 0.5, "n_threads"_a = 4)
       .def("get_copy_of_results", &ASMC::ASMC::getCopyOfResults, py::return_value_policy::copy)
-      .def("get_ref_of_results", &ASMC::ASMC::getRefOfResults, py::return_value_policy::reference_internal)
+      // Shares the last decode's results without copying them. A later decode starts new results, so arrays taken from
+      // these keep their values and never point at freed memory.
+      .def("get_ref_of_results", &ASMC::ASMC::shareResults)
       .def("get_expected_times", &ASMC::ASMC::getExpectedTimes, py::return_value_policy::reference_internal)
       .def("set_store_per_pair_posterior_mean", &ASMC::ASMC::setStorePerPairPosteriorMean,
            "store_per_pair_posterior_mean"_a = true)

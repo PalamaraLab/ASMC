@@ -76,7 +76,7 @@ public:
    * @param haplotypes flat row-major genotype matrix (0/1), length numSites * 2*numDiploidSamples
    * @param usingCSFS whether to use CSFS
    * @param foldData whether to fold to minor allele
-   * @throws std::invalid_argument if a genotype is not 0 or 1
+   * @throws std::invalid_argument if a genotype is not 0 or 1, or a physical or genetic position decreases
    */
   Data(int numSites, unsigned long numDiploidSamples,
        std::vector<int> physPositions,
@@ -88,7 +88,8 @@ public:
    * Construct from precomputed allele counts, without loading genotypes.
    * Genotypes can be loaded later via loadSubsetGenotypes(). With foldData, sites where the derived allele is the
    * majority are folded, as in the constructor from genotypes.
-   * @throws std::invalid_argument if the count vectors differ in length, or a derived count is outside [0, total]
+   * @throws std::invalid_argument if the count vectors differ in length, a derived count is outside [0, total], or a
+   * physical or genetic position decreases
    */
   Data(std::vector<int> derivedCounts, std::vector<int> totalCounts,
        std::vector<int> physPositions, std::vector<float> genPositions,
@@ -196,6 +197,14 @@ private:
   /// Set recRateAtMarker from geneticPositions and physicalPositions: the genetic distance per base pair from the
   /// previous site, or 0 where the genetic distance is 0. Site 0 takes site 1's rate.
   void computeRecombinationRates();
+
+  /**
+   * Check that physicalPositions and geneticPositions do not decrease, as the recombination rates assume. Equal
+   * neighbouring positions are allowed, as in the file reader. Used by the in-memory constructors; the file reader
+   * only warns about an unsorted map.
+   * @throws std::invalid_argument naming the first site whose position is below the previous site's
+   */
+  void checkPositionsDoNotDecrease() const;
 
   /**
    * Replace the individuals with `numHaps / 2` with placeholder names and genotypes from `haplotypes`, laid out
