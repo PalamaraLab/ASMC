@@ -42,7 +42,7 @@ jobs:
       # Annotate findings and fail the job. Results are not uploaded to the Security tab, which
       # needs GitHub Advanced Security on this private repository.
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: 1.31.1
           advanced-security: false
