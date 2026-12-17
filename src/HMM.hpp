@@ -111,7 +111,6 @@ class HMM
   /** Calculated by the data module in the HMM constructor */
   std::vector<std::vector<int>> undistinguishedCounts;
 
-  bool noBatches;
   uint64 currPair = 0;
 
   double timeASMC = 0.0;
@@ -185,7 +184,9 @@ public:
   /// if requested, but not stored in getDecodePairsReturnStruct.
   void decodeAll(int jobs, int jobInd);
 
-  /// The FastSMC version that takes a from and a to
+  /// Non-batched posterior over sites [from, to), used as a reference for the batched code. Indexed [state][site] over
+  /// all sites, zero outside [from, to).
+  /// @throws std::invalid_argument unless 0 <= from < to <= the number of sites
   std::vector<std::vector<float>> decode(const PairObservations& observations, unsigned from, unsigned to);
 
   /// Non-batched forward pass over sites [from, to), used as a reference for the batched code. Returns alpha indexed
@@ -207,8 +208,7 @@ public:
   /// decode a single pair
   ///
   /// i and j must be a valid index in `individuals`
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
-  /// observationBatch array is full
+  /// the pair is saved and processing is delayed until the observationBatch array is full
   ///
   /// @param i index of first individual
   /// @param j index of second individual
@@ -218,8 +218,7 @@ public:
   /// decode a single hap pair
   ///
   /// i and j must be a valid index in 2 * num_individuals
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
-  /// observationBatch array is full
+  /// the pair is saved and processing is delayed until the observationBatch array is full
   ///
   /// @param i hap index of first hap
   /// @param j hap index of second hap
@@ -229,7 +228,7 @@ public:
   /// decode a list of pairs
   ///
   /// the input pairs are described using two vectors of indices of `individuals`.
-  /// if noBatches is not set then the pairs are processed in batches for efficiency.
+  /// the pairs are processed in batches for efficiency.
   /// This means that after the call to `decodePairs` there might be unprocessed pairs
   /// waiting for the buffer to be full. Use `finishDecoding` to process these.
   ///
@@ -241,7 +240,7 @@ public:
   /// decode a list of pairs index by their haplotype indices
   ///
   /// the input pairs are described using two vectors of indices of `haplotypes`.
-  /// if noBatches is not set then the pairs are processed in batches for efficiency.
+  /// the pairs are processed in batches for efficiency.
   /// This means that after the call to `decodePairs` there might be unprocessed pairs
   /// waiting for the buffer to be full. Use `finishDecoding` to process these.
   ///
@@ -288,7 +287,7 @@ public:
   ///
   /// i and j must be a valid index in `individuals`, `fromPosition` and `toPosition`
   /// must be less than the size of ?
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
+  /// the pair is saved and processing is delayed until the
   /// observationBatch array is full. This is only efficient if subseqent pairs overlap
   /// in the range `fromPosition` -> `toPosition`
   ///
@@ -554,6 +553,10 @@ private:
 
   float getPosteriorMean(const std::vector<float>& posterior);
 
+  /// Whether a decoded ASMC batch needs writePerPairOutput: for per-pair means or MAPs, or to fill decodePairs's
+  /// results
+  bool needsPerPairOutput() const;
+
   // will eventually write binary output instead of gzipped
   void writePerPairOutput(int actualBatchSize, int paddedBatchSize, const std::vector<PairObservations>& obsBatch);
   void writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize,
@@ -562,8 +565,6 @@ private:
   // *********************************************************************
   // non-batched computations (for debugging and pedagogical reasons only)
   // *********************************************************************
-
-  std::vector<float> getEmission(int pos, int distinguished, int undistinguished, int emissionIndex);
 
   void getNextAlpha(float recDistFromPrevious, std::vector<float>& alphaC, std::vector<float>& previousAlpha,
                     std::vector<float>& nextAlpha, std::vector<float>& emission1AtSite,

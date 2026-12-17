@@ -111,8 +111,8 @@ TEST_CASE("ASMC regression: posterior sums for one job of decodeAll", "[ASMC_reg
 {
   // Job 8 of 1000 decodes about 45 of the 44,850 pairs, in one padded batch
   const DecodingParams params(arrayRoot, decodingQuantities, "", /*_jobs=*/1000, /*_jobInd=*/8, "array", false, true,
-                              false, false, std::numeric_limits<float>::quiet_NaN(), false,
-                              /*_doPosteriorSums=*/true, false, "", false, /*_doMajorMinorPosteriorSums=*/true);
+                              false, false, std::numeric_limits<float>::quiet_NaN(), /*_doPosteriorSums=*/true, false,
+                              "", false, /*_doMajorMinorPosteriorSums=*/true);
   ASMC::ASMC asmc(params);
   const DecodingReturnValues sums = asmc.decodeAllInJob();
 

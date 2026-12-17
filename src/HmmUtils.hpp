@@ -207,21 +207,24 @@ std::vector<std::vector<RealType>> elementWiseMultMatrixMatrix(const std::vector
 }
 
 /**
- * Normalize each column of a matrix and return the new matrix. The existing matrix remains unaltered.
+ * Normalize columns [firstCol, endCol) of a matrix and return the new matrix, with the other columns copied unchanged.
+ * The existing matrix remains unaltered.
  *
- * It is assumed that no column of the matrix sums to zero.
+ * It is assumed that no column in [firstCol, endCol) sums to zero.
  *
  * @tparam RealType the value type of the matrix
  * @param matrix the matrix
- * @return a matrix with normalized rows (that sum to 1)
+ * @return a matrix whose columns in [firstCol, endCol) sum to 1
  */
 template <typename RealType>
-std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix)
+std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix,
+                                                          const std::size_t firstCol, const std::size_t endCol)
 {
   assert(matrix.size() > 0);
-  std::vector<std::vector<RealType>> ret(matrix.size(), std::vector<RealType>(matrix[0].size()));
+  assert(firstCol <= endCol && endCol <= matrix[0].size());
+  std::vector<std::vector<RealType>> ret = matrix;
 
-  for (auto colIdx = 0ul; colIdx < matrix[0].size(); ++colIdx) {
+  for (auto colIdx = firstCol; colIdx < endCol; ++colIdx) {
 
     auto sum = RealType{0};
     for (const auto& row : matrix) {
@@ -234,6 +237,18 @@ std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std:
     }
   }
   return ret;
+}
+
+/**
+ * Normalize each column of a matrix and return the new matrix. The existing matrix remains unaltered.
+ *
+ * It is assumed that no column of the matrix sums to zero.
+ */
+template <typename RealType>
+std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix)
+{
+  assert(matrix.size() > 0);
+  return normalizeMatrixColumns(matrix, 0ul, matrix[0].size());
 }
 
 /**

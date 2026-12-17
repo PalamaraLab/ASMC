@@ -69,7 +69,6 @@ ASMC::ASMC::ASMC(const std::string& inFileRoot, const std::string& decodingQuant
               false,
               false,
               0.f,
-              false,
               true,
               false,
               "",

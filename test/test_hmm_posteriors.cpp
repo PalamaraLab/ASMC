@@ -396,6 +396,39 @@ TEST_CASE("windows at the ends of the chromosome match HMM::decode", "[HMM]")
   }
 }
 
+// Unfolded data with the CSFS fold a site where every haplotype carries the derived allele to CSFS[0][0]
+// (HMM::prepareEmissions). HMM::decode used to take the first site's emission straight from the CSFS, without that
+// fold, so it disagreed with the batched path at the first site of a window starting at such a site.
+TEST_CASE("HMM::decode uses the batched emissions at the first site", "[HMM]")
+{
+  const DecodingParams fileParams = arrayParams();
+  const Data full(fileParams);
+
+  // The n300 array example, cut to its first 100 sites, with every haplotype carrying the derived allele at site 0.
+  // Laid out [site * numHaps + haplotype].
+  constexpr int numSites = 100;
+  const auto numHaps = static_cast<int>(2 * full.individuals.size());
+  std::vector<int8_t> haplotypes(static_cast<std::size_t>(numSites) * numHaps, 1);
+  for (int site = 1; site < numSites; ++site) {
+    for (int ind = 0; ind < numHaps / 2; ++ind) {
+      haplotypes[site * numHaps + 2 * ind] = full.individuals[ind].genotype1[site] ? 1 : 0;
+      haplotypes[site * numHaps + 2 * ind + 1] = full.individuals[ind].genotype2[site] ? 1 : 0;
+    }
+  }
+  const std::vector<int> physicalPositions(full.physicalPositions.begin(), full.physicalPositions.begin() + numSites);
+  const std::vector<float> geneticPositions(full.geneticPositions.begin(), full.geneticPositions.begin() + numSites);
+
+  DecodingParams params("", ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz", "", 1, 1,
+                        "array", false, true, false, /*_useAncestral=*/true);
+  params.batchSize = batchSizeForAllTargets;
+  const Data data(numSites, numHaps / 2, physicalPositions, geneticPositions, haplotypes.data(), params.usingCSFS,
+                  params.foldData);
+  HMM hmm(data, params);
+
+  checkWindowMatchesReference(hmm, data, 0u, 1u);
+  checkWindowMatchesReference(hmm, data, 0u, 50u);
+}
+
 // In sequence mode, HMM::forwardBatch and HMM::backwardBatch take two steps per site. They used to keep the result of
 // the first step in the alpha and beta buffers, overwriting the stored alpha of the previous site and the stored beta
 // of the next site, so batched posteriors differed from HMM::decode by up to about 0.5.

@@ -62,7 +62,6 @@ public:
   bool compress = false;
   bool useAncestral = false;
   float skipCSFSdistance{};
-  bool noBatches = false;
 
   // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   // New params from FastSMC that were not originally in ASMC
@@ -97,8 +96,10 @@ public:
   // main tasks
   bool noConditionalAgeEstimates = false;
   bool doPosteriorSums = false;
-  bool doPerPairPosteriorMean = false; // output posterior mean for each pair
-  bool doPerPairMAP = false;           // output MAP for each pair
+  // FastSMC only: write each IBD segment's posterior mean age or MAP age. ASMC's per-pair outputs are switched on
+  // with the ASMC class's setStorePerPair* and setWritePerPair* methods instead.
+  bool doPerPairPosteriorMean = false;
+  bool doPerPairMAP = false;
   std::string expectedCoalTimesFile;   // expected coalescence times within each interval
   bool withinOnly = false;             // only compute decoding within individuals
   bool doMajorMinorPosteriorSums = false;
@@ -155,7 +156,7 @@ public:
                           int _jobs = 1, int _jobInd = 1, std::string _decodingModeString = "array",
                           bool _decodingSequence = false, bool _usingCSFS = true, bool _compress = false,
                           bool _useAncestral = false, float _skipCSFSdistance = std::numeric_limits<float>::quiet_NaN(),
-                          bool _noBatches = false, bool _doPosteriorSums = false, bool _doPerPairPosteriorMean = false,
+                          bool _doPosteriorSums = false, bool _doPerPairPosteriorMean = false,
                           std::string _expectedCoalTimesFile = "", bool _withinOnly = false,
                           bool _doMajorMinorPosteriorSums = false, bool _doPerPairMAP = false,
                           std::string _mapFile = "");
