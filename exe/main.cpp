@@ -97,8 +97,6 @@ int runAsmc(int argc, char* argv[])
             "major/minor alleles."
          << endl;
 
-  // if (params.noBatches)
-  //     cout << "Will not process samples in batches (slower)." << endl;
   // if (!params.withinOnly)
   //     cout << "Will only decode maternal vs. paternal haplotypes." << endl;
   // if (params.doPerPairMAP)

@@ -207,21 +207,24 @@ std::vector<std::vector<RealType>> elementWiseMultMatrixMatrix(const std::vector
 }
 
 /**
- * Normalize each column of a matrix and return the new matrix. The existing matrix remains unaltered.
+ * Normalize columns [firstCol, endCol) of a matrix and return the new matrix, with the other columns copied unchanged.
+ * The existing matrix remains unaltered.
  *
- * It is assumed that no column of the matrix sums to zero.
+ * It is assumed that no column in [firstCol, endCol) sums to zero.
  *
  * @tparam RealType the value type of the matrix
  * @param matrix the matrix
- * @return a matrix with normalized rows (that sum to 1)
+ * @return a matrix whose columns in [firstCol, endCol) sum to 1
  */
 template <typename RealType>
-std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix)
+std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix,
+                                                          const std::size_t firstCol, const std::size_t endCol)
 {
   assert(matrix.size() > 0);
-  std::vector<std::vector<RealType>> ret(matrix.size(), std::vector<RealType>(matrix[0].size()));
+  assert(firstCol <= endCol && endCol <= matrix[0].size());
+  std::vector<std::vector<RealType>> ret = matrix;
 
-  for (auto colIdx = 0ul; colIdx < matrix[0].size(); ++colIdx) {
+  for (auto colIdx = firstCol; colIdx < endCol; ++colIdx) {
 
     auto sum = RealType{0};
     for (const auto& row : matrix) {
@@ -234,6 +237,18 @@ std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std:
     }
   }
   return ret;
+}
+
+/**
+ * Normalize each column of a matrix and return the new matrix. The existing matrix remains unaltered.
+ *
+ * It is assumed that no column of the matrix sums to zero.
+ */
+template <typename RealType>
+std::vector<std::vector<RealType>> normalizeMatrixColumns(const std::vector<std::vector<RealType>>& matrix)
+{
+  assert(matrix.size() > 0);
+  return normalizeMatrixColumns(matrix, 0ul, matrix[0].size());
 }
 
 /**
@@ -267,21 +282,23 @@ void fillMatrixColumn(std::vector<std::vector<RealType>>& matrix, const std::vec
  * @param from the index to start at before moving leftward
  * @param cmDist the target distance in centimorgans before `from` that we want to travel before stopping the iteration
  * @return the index of a position just more than cmDist centimorgans before `from`
+ * @throws std::invalid_argument if cmDist is negative
  */
 unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned from, float cmDist = 0.5f);
 
 /**
- * Calculate the index of a site at least cmDist centimorgans after that with index `to`, defaulting to 0.5 cM. Note
- * that because this is used as an upper limit (for (unsigned i = from; i < to...)), the returned `to` must be one
- * greater than calculated, with a maximum of the size of the data vector.
+ * Extend the exclusive end `to` of a window by at least cmDist centimorgans, defaulting to 0.5 cM: the mirror image of
+ * getFromPosition.
  *
- * The calculated index will be the SECOND index, walking rightward from `to`, that is more than cmDist centimorgans
- * away in genetic distance, or the size of the vector, whichever condition is reached first.
+ * Walking rightward from the window's last site, to - 1, the new last site is the first that is at least cmDist
+ * centimorgans away in genetic distance, or the last site, whichever is reached first. With cmDist = 0 the window is
+ * unchanged.
  *
  * @param geneticPositions a vector of genetic positions in units of Morgans
- * @param to the index to start at before moving rightward
- * @param cmDist the target distance in centimorgans after `to` that we want to travel before stopping the iteration
- * @return the index of a position just more than cmDist centimorgans after `to`
+ * @param to the exclusive end of the window
+ * @param cmDist the target distance in centimorgans after the window's last site
+ * @return the exclusive end of the extended window, at most the number of sites
+ * @throws std::invalid_argument if cmDist is negative, or unless 0 < to <= the number of sites
  */
 unsigned getToPosition(const std::vector<float>& geneticPositions, unsigned to, float cmDist = 0.5f);
 

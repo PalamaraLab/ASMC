@@ -18,6 +18,9 @@
 #include <fmt/format.h>
 
 #include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -28,8 +31,17 @@ BinaryDataReader::BinaryDataReader(const std::string& binaryFile)
   }
 
   mGzBinaryFileHandle = gzopen(binaryFile.c_str(), "rb");
-  ReadHeader();
-  CheckIfNextLineExists();
+  if (mGzBinaryFileHandle == nullptr) {
+    throw std::runtime_error(fmt::format("Could not open binary file {}\n", binaryFile));
+  }
+  try {
+    ReadHeader();
+    CheckIfNextLineExists();
+  } catch (...) {
+    // The destructor does not run when the constructor throws
+    gzclose(mGzBinaryFileHandle);
+    throw;
+  }
 }
 
 BinaryDataReader::~BinaryDataReader()
@@ -37,42 +49,65 @@ BinaryDataReader::~BinaryDataReader()
   gzclose(mGzBinaryFileHandle);
 }
 
+int BinaryDataReader::ReadBytes(void* destination, const unsigned numBytes)
+{
+  const int bytesRead = gzread(mGzBinaryFileHandle, destination, numBytes);
+  if (bytesRead < 0) {
+    int errorCode = Z_OK;
+    throw std::runtime_error(fmt::format("Error reading binary file: {}\n", gzerror(mGzBinaryFileHandle, &errorCode)));
+  }
+  return bytesRead;
+}
+
+void BinaryDataReader::ReadExactly(void* destination, const unsigned numBytes, const char* what)
+{
+  if (ReadBytes(destination, numBytes) != static_cast<int>(numBytes)) {
+    throw std::runtime_error(fmt::format("Binary file is truncated: it ends while reading {}\n", what));
+  }
+}
+
 void BinaryDataReader::ReadHeader()
 {
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mContainsIbdSegmentLengths), sizeof(bool));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mContainsIbdScore), sizeof(bool));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mContainsPosteriorAgeEstimates), sizeof(bool));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mContainsMapAgeEstimates), sizeof(bool));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mChromosomeNumber), sizeof(int));
+  ReadExactly(&mContainsIbdSegmentLengths, sizeof(bool), "the header");
+  ReadExactly(&mContainsIbdScore, sizeof(bool), "the header");
+  ReadExactly(&mContainsPosteriorAgeEstimates, sizeof(bool), "the header");
+  ReadExactly(&mContainsMapAgeEstimates, sizeof(bool), "the header");
+  ReadExactly(&mChromosomeNumber, sizeof(int), "the header");
 
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mNumIds), sizeof(unsigned));
-  mFamIds.reserve(mNumIds);
-  mIIds.reserve(mNumIds);
+  ReadExactly(&mNumIds, sizeof(unsigned), "the header");
 
   for (unsigned i = 0; i < mNumIds; i++) {
-
     unsigned lengthFamId = {};
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&lengthFamId), sizeof(unsigned));
-    mFamIds.emplace_back(lengthFamId, 'z');
-    gzread(mGzBinaryFileHandle, &mFamIds.at(i).at(0), lengthFamId);
+    ReadExactly(&lengthFamId, sizeof(unsigned), "the sample IDs");
+    std::string famId(lengthFamId, 'z');
+    ReadExactly(famId.data(), lengthFamId, "the sample IDs");
+    mFamIds.push_back(std::move(famId));
 
     unsigned lengthIId = {};
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&lengthIId), sizeof(unsigned));
-    mIIds.emplace_back(lengthIId, 'z');
-    gzread(mGzBinaryFileHandle, &mIIds.at(i).at(0), lengthIId);
+    ReadExactly(&lengthIId, sizeof(unsigned), "the sample IDs");
+    std::string iid(lengthIId, 'z');
+    ReadExactly(iid.data(), lengthIId, "the sample IDs");
+    mIIds.push_back(std::move(iid));
   }
 }
 
 void BinaryDataReader::CheckIfNextLineExists()
 {
-  if (gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&mPreReadStartOfNextLine), sizeof(unsigned)) <
-      sizeof(unsigned)) {
+  // The file may end only between records
+  const int bytesRead = ReadBytes(&mPreReadStartOfNextLine, sizeof(unsigned));
+  if (bytesRead == 0) {
     mMoreLinesInFile = false;
+  } else if (bytesRead != static_cast<int>(sizeof(unsigned))) {
+    throw std::runtime_error("Binary file is truncated: it ends while reading an IBD segment\n");
   }
 }
 
 IbdPairDataLine BinaryDataReader::getNextLine()
 {
+  if (!mMoreLinesInFile) {
+    throw std::out_of_range("No more IBD segments in the binary file\n");
+  }
+
   IbdPairDataLine line;
 
   // We have already read the first number from this line with a call to CheckIfNextLineExists()
@@ -82,26 +117,27 @@ IbdPairDataLine BinaryDataReader::getNextLine()
   std::uint_least8_t hap1;
   std::uint_least8_t hap2;
 
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&hap1), sizeof(std::uint_least8_t));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&ind2), sizeof(unsigned));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&hap2), sizeof(std::uint_least8_t));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.ibdStart), sizeof(int));
-  gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.ibdEnd), sizeof(int));
+  const char* const segment = "an IBD segment";
+  ReadExactly(&hap1, sizeof(std::uint_least8_t), segment);
+  ReadExactly(&ind2, sizeof(unsigned), segment);
+  ReadExactly(&hap2, sizeof(std::uint_least8_t), segment);
+  ReadExactly(&line.ibdStart, sizeof(int), segment);
+  ReadExactly(&line.ibdEnd, sizeof(int), segment);
 
   if (mContainsIbdSegmentLengths) {
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.lengthInCentimorgans), sizeof(float));
+    ReadExactly(&line.lengthInCentimorgans, sizeof(float), segment);
   }
 
   if (mContainsIbdScore) {
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.ibdScore), sizeof(float));
+    ReadExactly(&line.ibdScore, sizeof(float), segment);
   }
 
   if (mContainsPosteriorAgeEstimates) {
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.postEst), sizeof(float));
+    ReadExactly(&line.postEst, sizeof(float), segment);
   }
 
   if (mContainsMapAgeEstimates) {
-    gzread(mGzBinaryFileHandle, reinterpret_cast<char*>(&line.mapEst), sizeof(float));
+    ReadExactly(&line.mapEst, sizeof(float), segment);
   }
 
   line.ind1Hap = static_cast<int>(hap1);

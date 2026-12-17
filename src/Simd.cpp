@@ -120,24 +120,26 @@ void applyScalingBatch_hwy(Eigen::Ref<Eigen::ArrayXf> vec, Eigen::Ref<Eigen::Arr
   }
 }
 
-void normalizeAlphaWithBeta_hwy(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
-                                Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to)
+long int normalizeAlphaWithBeta_hwy(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
+                                    Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to)
 {
   const hn::ScalableTag<float> d;
   const int lanes = static_cast<int>(hn::Lanes(d));
 
+  // Indices are 64-bit: sites x states x batch size exceeds 2^31 from about 486,000 sites at a batch size of 64
+
   // Zero out scale
-  for (int pos = from; pos < to; ++pos) {
+  for (long int pos = from; pos < to; ++pos) {
     for (int v = 0; v < batchSize; v += lanes) {
       hn::Store(hn::Zero(d), d, &scale(pos * batchSize + v));
     }
   }
 
   // Multiply alpha * beta, store in alpha, accumulate into scale
-  for (int pos = from; pos < to; ++pos) {
+  for (long int pos = from; pos < to; ++pos) {
     for (int k = 0; k < numStates; ++k) {
       for (int v = 0; v < batchSize; v += lanes) {
-        const int ind = (pos * numStates + k) * batchSize + v;
+        const long int ind = (pos * numStates + k) * batchSize + v;
         auto alpha_vec = hn::Load(d, &alpha(ind));
         auto beta_vec = hn::Load(d, &beta(ind));
         auto prod = hn::Mul(alpha_vec, beta_vec);
@@ -150,25 +152,31 @@ void normalizeAlphaWithBeta_hwy(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eig
   }
 
   // scale = 1.0 / scale
-  for (int pos = from; pos < to; ++pos) {
+  // Where a pair's posterior sums to zero at a site (no state is possible, for example after underflow), the scale is
+  // 0 rather than infinity, so that posterior stays zero instead of becoming NaN
+  long int numZeroSums = 0;
+  for (long int pos = from; pos < to; ++pos) {
     for (int v = 0; v < batchSize; v += lanes) {
-      const int ind = pos * batchSize + v;
+      const long int ind = pos * batchSize + v;
       auto scale_vec = hn::Load(d, &scale(ind));
-      hn::Store(hn::Div(hn::Set(d, 1.0f), scale_vec), d, &scale(ind));
+      const auto sumIsZero = hn::Eq(scale_vec, hn::Zero(d));
+      numZeroSums += static_cast<long int>(hn::CountTrue(d, sumIsZero));
+      hn::Store(hn::IfThenZeroElse(sumIsZero, hn::Div(hn::Set(d, 1.0f), scale_vec)), d, &scale(ind));
     }
   }
 
   // alpha *= scale
-  for (int pos = from; pos < to; ++pos) {
+  for (long int pos = from; pos < to; ++pos) {
     for (int k = 0; k < numStates; ++k) {
       for (int v = 0; v < batchSize; v += lanes) {
-        const int ind = (pos * numStates + k) * batchSize + v;
+        const long int ind = (pos * numStates + k) * batchSize + v;
         auto alpha_vec = hn::Load(d, &alpha(ind));
         auto scale_vec = hn::Load(d, &scale(pos * batchSize + v));
         hn::Store(hn::Mul(alpha_vec, scale_vec), d, &alpha(ind));
       }
     }
   }
+  return numZeroSums;
 }
 
 void updateAlphaColumn_hwy(Eigen::Ref<Eigen::ArrayXf> alphaC, Eigen::Ref<Eigen::ArrayXf> previousAlpha, int batchSize, int numStates)
@@ -399,10 +407,10 @@ void applyScalingBatch(Eigen::Ref<Eigen::ArrayXf> vec, Eigen::Ref<Eigen::ArrayXf
   HWY_DYNAMIC_DISPATCH(applyScalingBatch_hwy)(vec, scalings, batchSize, numStates);
 }
 
-void normalizeAlphaWithBeta(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
-                            Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to)
+long int normalizeAlphaWithBeta(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
+                                Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to)
 {
-  HWY_DYNAMIC_DISPATCH(normalizeAlphaWithBeta_hwy)(alpha, beta, scale, batchSize, numStates, from, to);
+  return HWY_DYNAMIC_DISPATCH(normalizeAlphaWithBeta_hwy)(alpha, beta, scale, batchSize, numStates, from, to);
 }
 
 void updateAlphaColumn(Eigen::Ref<Eigen::ArrayXf> alphaC, Eigen::Ref<Eigen::ArrayXf> previousAlpha, int batchSize, int numStates)

@@ -66,13 +66,12 @@ params = DecodingParams(
     compress=False,                       # Compress emission to binary (no CSFS)
     use_ancestral=False,                  # Assume ancestral alleles are coded as 1 in input (will assume 1 = minor otherwise)
     skip_CSFS_distance=0.0,               # Genetic distance between two CSFS emissions
-    no_batches=False,                     # Decode with no vectorization (do not use without good reason)
     do_posterior_sums=False,
-    do_per_pair_posterior_mean=False,
+    do_per_pair_posterior_mean=False,     # FastSMC only; for ASMC use set_store_per_pair_posterior_mean
     expected_coal_times_file="",
     within_only=False,
     do_major_minor_posterior_sums=False,  # 
-    do_per_pair_MAP=False    
+    do_per_pair_MAP=False                 # FastSMC only; for ASMC use set_store_per_pair_map
 )
 
 asmc = ASMC(params)

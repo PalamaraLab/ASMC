@@ -18,6 +18,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -319,7 +320,7 @@ TEST_CASE("test HMM utility free functions", "[HmmUtils]")
   SECTION("test getToPosition")
   {
     std::vector<float> geneticPositions = {0.12f, 0.23f, 0.34f, 0.45f, 0.56f, 0.67f};
-    const unsigned to = 1u;  // the 0.23f element
+    const unsigned to = 2u; // exclusive, so the window's last site is the 0.23f element
 
     REQUIRE(asmc::getToPosition(geneticPositions, to, 1.f) == 3u);  // 23 + 1 = 24, so 0.34f will be picked (+1)
     REQUIRE(asmc::getToPosition(geneticPositions, to, 10.f) == 3u);  // 23 + 10 = 33, so 0.34f will be picked (+1)
@@ -328,10 +329,24 @@ TEST_CASE("test HMM utility free functions", "[HmmUtils]")
     REQUIRE(asmc::getToPosition(geneticPositions, to, 40.f) == 6u);  // 23 + 40 = 63, so 0.67f will be picked (+1)
     REQUIRE(asmc::getToPosition(geneticPositions, to, 60.f) == 6u);  // anything bigger should return the vector size
 
+    // With no burn-in the window is unchanged, as for getFromPosition
+    REQUIRE(asmc::getToPosition(geneticPositions, to, 0.f) == to);
+    REQUIRE_THROWS_AS(asmc::getToPosition(geneticPositions, 0u, 1.f), std::invalid_argument);
+    REQUIRE_THROWS_AS(asmc::getToPosition(geneticPositions, 7u, 1.f), std::invalid_argument);
+
     // For regular ASMC, `to` will always be the sequence length, and that should be returned no matter the distance
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 1e-6f) == 6u);
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 1.f) == 6u);
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 10.f) == 6u);
+  }
+
+  SECTION("a burn-in of 0 cM is allowed, and a negative burn-in throws")
+  {
+    const std::vector<float> geneticPositions = {0.12f, 0.23f, 0.34f};
+    REQUIRE(asmc::getFromPosition(geneticPositions, 1u, 0.f) == 1u);
+    REQUIRE(asmc::getToPosition(geneticPositions, 3u, 0.f) == 3u);
+    REQUIRE_THROWS_AS(asmc::getFromPosition(geneticPositions, 1u, -1.f), std::invalid_argument);
+    REQUIRE_THROWS_AS(asmc::getToPosition(geneticPositions, 1u, -1.f), std::invalid_argument);
   }
 
   SECTION("test combinedIdToIndPlusHap")

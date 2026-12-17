@@ -13,9 +13,34 @@
 //    You should have received a copy of the GNU General Public License
 //    along with ASMC.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "Simd.hpp"
+
+#include <Eigen/Core>
+
+TEST_CASE("normalizeAlphaWithBeta leaves a posterior that sums to zero at zero", "[SIMD]")
+{
+  // Two sites x three states x one batch of pairs, laid out [(site * numStates + state) * batchSize + pair]. Pair 0's
+  // alpha is zero at site 1, so its posterior there sums to zero.
+  const int batchSize = asmc::getNumSimdLanes();
+  constexpr int numStates = 3;
+  constexpr int numSites = 2;
+  Eigen::ArrayXf alpha = Eigen::ArrayXf::Ones(numSites * numStates * batchSize);
+  Eigen::ArrayXf beta = Eigen::ArrayXf::Constant(numSites * numStates * batchSize, 2.f);
+  Eigen::ArrayXf scale(numSites * batchSize);
+  for (int state = 0; state < numStates; ++state) {
+    alpha((numStates + state) * batchSize) = 0.f;
+  }
+
+  REQUIRE(asmc::normalizeAlphaWithBeta(alpha, beta, scale, batchSize, numStates, 0, numSites) == 1);
+  REQUIRE(alpha.isFinite().all());
+  for (int state = 0; state < numStates; ++state) {
+    REQUIRE(alpha((numStates + state) * batchSize) == 0.f);
+    REQUIRE(alpha(state * batchSize) == Catch::Approx(1.f / 3.f));
+  }
+}
 
 TEST_CASE("Print runtime SIMD information", "[SIMD]")
 {

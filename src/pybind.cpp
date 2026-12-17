@@ -160,14 +160,13 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def(py::init<std::string, std::string, std::string, bool>(), "in_file_root"_a, "dq_file"_a, "out_file_root"_a,
            "FastSMC"_a)
       .def(py::init<std::string, std::string, std::string, int, int, std::string, bool, bool, bool, bool, float, bool,
-                    bool, bool, std::string, bool, bool, bool, std::string>(),
+                    bool, std::string, bool, bool, bool, std::string>(),
            "in_file_root"_a, "dq_file"_a, "out_file_root"_a = "", "jobs"_a = 1, "job_ind"_a = 1,
            "decoding_mode_string"_a = "array", "decoding_sequence"_a = false, "using_CSFS"_a = true,
            "compress"_a = false, "use_ancestral"_a = false,
-           "skip_CSFS_distance"_a = std::numeric_limits<float>::quiet_NaN(), "no_batches"_a = false,
-           "do_posterior_sums"_a = false, "do_per_pair_posterior_mean"_a = false, "expected_coal_times_file"_a = "",
-           "within_only"_a = false, "do_major_minor_posterior_sums"_a = false, "do_per_pair_MAP"_a = false,
-           "map_file"_a = "")
+           "skip_CSFS_distance"_a = std::numeric_limits<float>::quiet_NaN(), "do_posterior_sums"_a = false,
+           "do_per_pair_posterior_mean"_a = false, "expected_coal_times_file"_a = "", "within_only"_a = false,
+           "do_major_minor_posterior_sums"_a = false, "do_per_pair_MAP"_a = false, "map_file"_a = "")
       .def(py::init<>())
       .def("processOptions", &DecodingParams::processOptions)
       .def("validateParamsFastSMC", &DecodingParams::validateParamsFastSMC)
@@ -187,7 +186,6 @@ PYBIND11_MODULE(asmc_python_bindings, m)
       .def_readwrite("compress", &DecodingParams::compress)
       .def_readwrite("useAncestral", &DecodingParams::useAncestral)
       .def_readwrite("skipCSFSdistance", &DecodingParams::skipCSFSdistance)
-      .def_readwrite("noBatches", &DecodingParams::noBatches)
       .def_readwrite("batchSize", &DecodingParams::batchSize)
       .def_readwrite("recallThreshold", &DecodingParams::recallThreshold)
       .def_readwrite("min_m", &DecodingParams::min_m)

@@ -103,9 +103,10 @@ void applyScalingBatch(Eigen::Ref<Eigen::ArrayXf> vec, Eigen::Ref<Eigen::ArrayXf
  * @param numStates the number of HMM states
  * @param from the start position (inclusive) along the sequence dimension
  * @param to the end position (exclusive) along the sequence dimension
+ * @return the number of (site, batch item) posteriors that summed to zero: these are left at zero rather than NaN
  */
-void normalizeAlphaWithBeta(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
-                            Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to);
+long int normalizeAlphaWithBeta(Eigen::Ref<Eigen::ArrayXf> alpha, Eigen::Ref<Eigen::ArrayXf> beta,
+                                Eigen::Ref<Eigen::ArrayXf> scale, int batchSize, int numStates, int from, int to);
 
 /**
  * Update a column of the alpha buffer by adding the next column and the corresponding values in previousAlpha.

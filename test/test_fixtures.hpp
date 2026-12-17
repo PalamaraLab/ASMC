@@ -256,11 +256,7 @@ inline DecodePairsReturnStruct decodeBatched(HMM& hmm, const std::vector<unsigne
   hmm.setStorePerPairPosteriorMean(true);
   hmm.setStorePerPairMap(true);
 
-  const auto windowLength = static_cast<long int>(to - from);
-  const auto numStates = static_cast<long int>(hmm.getDecodingQuantities().states);
-  hmm.getDecodePairsReturnStruct().initialise(hapsA, hapsB, windowLength, numStates, /*_fullPosteriors=*/true,
-                                              /*_sumOfPosteriors=*/false, /*_perPairPosteriors=*/true,
-                                              /*_perPairMAPs=*/true);
+  hmm.startDecodePairsResults(hapsA, hapsB, static_cast<long int>(to - from));
   hmm.decodeHapPairs(hapsA, hapsB, from, to, cmBurnIn);
   hmm.finishDecoding();
   return hmm.getDecodePairsReturnStruct();
@@ -284,11 +280,7 @@ inline DecodePairsReturnStruct decodeCheckpointed(HMM& hmm, const std::vector<un
   hmm.setStorePerPairPosteriorMean(true);
   hmm.setStorePerPairMap(true);
 
-  const auto windowLength = static_cast<long int>(to - from);
-  const auto numStates = static_cast<long int>(hmm.getDecodingQuantities().states);
-  hmm.getDecodePairsReturnStruct().initialise(hapsA, hapsB, windowLength, numStates, /*_fullPosteriors=*/false,
-                                              /*_sumOfPosteriors=*/false, /*_perPairPosteriors=*/true,
-                                              /*_perPairMAPs=*/true);
+  hmm.startDecodePairsResults(hapsA, hapsB, static_cast<long int>(to - from));
   hmm.decodeHapPairsParallel(hapsA, hapsB, from, to, cmBurnIn, numThreads);
   return hmm.getDecodePairsReturnStruct();
 }

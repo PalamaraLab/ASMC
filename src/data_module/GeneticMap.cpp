@@ -144,6 +144,12 @@ void GeneticMap::readFile() {
 }
 
 void GeneticMap::validateMap() {
+  // Decreasing positions mean the map is not sorted, which would silently corrupt every interpolated position
+  const std::string fileDescription = fmt::format("genetic map file {}", mInputFile.string());
+  throwIfDecreasing(mPhysicalPositions, fileDescription + " physical positions");
+  throwIfDecreasing(mGeneticPositions, fileDescription + " genetic positions");
+
+  // Repeated physical positions are allowed, but are worth reporting
   if (!isStrictlyIncreasing(mPhysicalPositions)) {
     fmt::print(std::cout, "Warning: genetic map file {} physical positions are not strictly increasing\n",
                mInputFile.string());
@@ -151,15 +157,6 @@ void GeneticMap::validateMap() {
       if (mPhysicalPositions[i] <= mPhysicalPositions[i - 1]) {
         fmt::print(std::cout, "indices {} and {} have consecutive values {} and {}\n", i - 1, i,
                    mPhysicalPositions[i - 1], mPhysicalPositions[i]);
-      }
-    }
-  }
-  if (!isIncreasing(mGeneticPositions)) {
-    fmt::print(std::cout, "Warning: genetic map file {} genetic positions are not increasing\n", mInputFile.string());
-    for (auto i = 1ul; i < mGeneticPositions.size(); ++i) {
-      if (mGeneticPositions[i] < mGeneticPositions[i - 1]) {
-        fmt::print(std::cout, "indices {} and {} have consecutive values {} and {}\n", i - 1, i,
-                   mGeneticPositions[i - 1], mGeneticPositions[i]);
       }
     }
   }

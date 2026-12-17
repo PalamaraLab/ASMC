@@ -91,6 +91,21 @@ DecodingParams sequenceParams()
   return makeParams(ASMC_DATA_DIR "/examples/asmc/exampleFile.n300", "sequence");
 }
 
+/// The haplotypes of the first numSites sites of `full`, laid out [site * numHaps + haplotype], for building Data in
+/// memory.
+std::vector<int8_t> firstSitesHaplotypes(const Data& full, const int numSites)
+{
+  const auto numHaps = static_cast<int>(2 * full.individuals.size());
+  std::vector<int8_t> haplotypes(static_cast<std::size_t>(numSites) * numHaps);
+  for (int site = 0; site < numSites; ++site) {
+    for (int ind = 0; ind < numHaps / 2; ++ind) {
+      haplotypes[site * numHaps + 2 * ind] = full.individuals[ind].genotype1[site] ? 1 : 0;
+      haplotypes[site * numHaps + 2 * ind + 1] = full.individuals[ind].genotype2[site] ? 1 : 0;
+    }
+  }
+  return haplotypes;
+}
+
 /// Restricts Highway's dynamic dispatch to one SIMD target while this object exists, and restores the default after,
 /// even if an assertion throws.
 class ScopedSimdTarget
@@ -393,6 +408,101 @@ TEST_CASE("windows at the ends of the chromosome match HMM::decode", "[HMM]")
   SECTION("last site only")
   {
     checkWindowMatchesReference(hmm, data, numSites - 1u, numSites);
+  }
+}
+
+// Unfolded data with the CSFS fold a site where every haplotype carries the derived allele to CSFS[0][0]
+// (HMM::prepareEmissions). HMM::decode used to take the first site's emission straight from the CSFS, without that
+// fold, so it disagreed with the batched path at the first site of a window starting at such a site.
+TEST_CASE("HMM::decode uses the batched emissions at the first site", "[HMM]")
+{
+  const DecodingParams fileParams = arrayParams();
+  const Data full(fileParams);
+
+  // The n300 array example, cut to its first 100 sites, with every haplotype carrying the derived allele at site 0
+  constexpr int numSites = 100;
+  const auto numHaps = static_cast<int>(2 * full.individuals.size());
+  std::vector<int8_t> haplotypes = firstSitesHaplotypes(full, numSites);
+  std::fill(haplotypes.begin(), haplotypes.begin() + numHaps, int8_t{1});
+  const std::vector<int> physicalPositions(full.physicalPositions.begin(), full.physicalPositions.begin() + numSites);
+  const std::vector<float> geneticPositions(full.geneticPositions.begin(), full.geneticPositions.begin() + numSites);
+
+  DecodingParams params("", ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz", "", 1, 1,
+                        "array", false, true, false, /*_useAncestral=*/true);
+  params.batchSize = batchSizeForAllTargets;
+  const Data data(numSites, numHaps / 2, physicalPositions, geneticPositions, haplotypes.data(), params.usingCSFS,
+                  params.foldData);
+  HMM hmm(data, params);
+
+  checkWindowMatchesReference(hmm, data, 0u, 1u);
+  checkWindowMatchesReference(hmm, data, 0u, 50u);
+}
+
+// The HMM looks up its transition tables by the genetic distance between markers, and the decoding quantities only
+// have tables up to some largest distance. A longer gap used to throw std::out_of_range; it now uses the largest
+// table, so any two gaps beyond it decode the same.
+TEST_CASE("marker gaps longer than the decoding quantities cover use the largest transition table", "[HMM]")
+{
+  const Data full(arrayParams());
+  constexpr int numSites = 100;
+  // The gap comes before the last site. Shifting more sites would change how their own genetic positions round, and
+  // so the distances between them.
+  constexpr int lastSite = numSites - 1;
+  const std::vector<int8_t> haplotypes = firstSitesHaplotypes(full, numSites);
+  const std::vector<int> physicalPositions(full.physicalPositions.begin(), full.physicalPositions.begin() + numSites);
+  const DecodingParams params = makeParams("", "array");
+
+  // The same data with a gap of 50 cM, then 1 M, before the last site
+  std::vector<DecodePairsReturnStruct> results;
+  for (const float gapMorgans : {0.5f, 1.f}) {
+    INFO("gap of " << gapMorgans << " Morgans");
+    std::vector<float> geneticPositions(full.geneticPositions.begin(), full.geneticPositions.begin() + numSites);
+    geneticPositions[lastSite] += gapMorgans;
+    const Data data(numSites, full.individuals.size(), physicalPositions, geneticPositions, haplotypes.data(),
+                    params.usingCSFS, params.foldData);
+    HMM hmm(data, params);
+    CHECK_NOTHROW(decodeReferencePairs(hmm, 0u, numSites));
+    results.push_back(decodeBatched(hmm, pairHapsA(), pairHapsB(), 0u, numSites, cmBurnIn));
+  }
+
+  for (auto pair = 0ul; pair < pairHapsA().size(); ++pair) {
+    INFO("pair " << pair);
+    const bool identical = (results.at(0).perPairPosteriors.at(pair) == results.at(1).perPairPosteriors.at(pair)).all();
+    CHECK(identical);
+  }
+}
+
+// With a finite skipCSFSdistance, HMM::prepareEmissions uses the CSFS at site 0 and then at sites at least that far
+// from the last site that used it. The spacing used to be measured from 0 cM rather than from site 0, so a chromosome
+// starting far from 0 cM also used the CSFS at site 1. Here every site is within the skip distance of site 0, so only
+// site 0 should use the CSFS, as with a skip distance longer than the whole chromosome.
+TEST_CASE("the CSFS skip distance is measured from the first site", "[HMM]")
+{
+  const Data full(arrayParams());
+  constexpr int numSites = 100;
+  constexpr float skipDistance = 0.5f;
+  const std::vector<int8_t> haplotypes = firstSitesHaplotypes(full, numSites);
+  const std::vector<int> physicalPositions(full.physicalPositions.begin(), full.physicalPositions.begin() + numSites);
+  std::vector<float> geneticPositions(full.geneticPositions.begin(), full.geneticPositions.begin() + numSites);
+  for (float& position : geneticPositions) {
+    position += 1.f;
+  }
+  REQUIRE(geneticPositions.back() - geneticPositions.front() < skipDistance);
+
+  std::vector<DecodePairsReturnStruct> results;
+  for (const float skipCSFSdistance : {skipDistance, 10.f}) {
+    DecodingParams params = makeParams("", "array");
+    params.skipCSFSdistance = skipCSFSdistance;
+    const Data data(numSites, full.individuals.size(), physicalPositions, geneticPositions, haplotypes.data(),
+                    params.usingCSFS, params.foldData);
+    HMM hmm(data, params);
+    results.push_back(decodeBatched(hmm, pairHapsA(), pairHapsB(), 0u, numSites, cmBurnIn));
+  }
+
+  for (auto pair = 0ul; pair < pairHapsA().size(); ++pair) {
+    INFO("pair " << pair);
+    const bool identical = (results.at(0).perPairPosteriors.at(pair) == results.at(1).perPairPosteriors.at(pair)).all();
+    CHECK(identical);
   }
 }
 

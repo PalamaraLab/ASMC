@@ -58,8 +58,9 @@ private:
   void readFile();
 
   /**
-   * Once the map has been read from file, validate that the genetic and physical positions are strictly increasing.
-   * A runtime error will be thrown if this is not the case.
+   * Once the map has been read from file, validate that the genetic and physical positions do not decrease, and warn
+   * about repeated physical positions.
+   * @throws std::runtime_error if either kind of position decreases
    */
   void validateMap();
 

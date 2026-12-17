@@ -51,6 +51,22 @@ private:
 
   void CheckIfNextLineExists();
 
+  /**
+   * Read up to numBytes bytes into destination.
+   *
+   * @return the number of bytes read, fewer than numBytes only at the end of the file
+   * @throws std::runtime_error on a read error
+   */
+  int ReadBytes(void* destination, unsigned numBytes);
+
+  /**
+   * Read exactly numBytes bytes into destination.
+   *
+   * @param what the part of the file being read, for the error message
+   * @throws std::runtime_error if the file ends first, or on a read error
+   */
+  void ReadExactly(void* destination, unsigned numBytes, const char* what);
+
 public:
   explicit BinaryDataReader(const std::string& binaryFile);
 

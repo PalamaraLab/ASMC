@@ -180,8 +180,11 @@ private:
    */
   void requireAllSitesRead(unsigned long sitesRead) const;
 
-  /// Read haplotypes for ASMC, which always loads every sample.
-  void readHaps(std::string inFileRoot, bool foldToMinorAlleles);
+  /**
+   * Read haplotypes for ASMC, which always loads every sample.
+   * @return the physical position of each site in the haps file, for readMap to check against the map
+   */
+  std::vector<unsigned long> readHaps(std::string inFileRoot, bool foldToMinorAlleles);
 
   /// Read haplotypes and the genetic map for FastSMC, loading only the samples in this job (see isSampleInJob).
   void readHaps(const std::string& inFileRoot, bool foldToMinorAlleles,
@@ -191,11 +194,15 @@ private:
    * Read Plink-format map file
    * @param inFileRoot
    * @param mapFile: optional direct path to map file, used if map file is not in inFileRoot
+   * @param hapPhysicalPositions the physical position of each site in the haps file, as returned by readHaps
+   * @throws std::runtime_error if the map's physical positions differ from the haps file's
    */
-  void readMap(const std::string& inFileRoot, const std::string& mapFile = "");
+  void readMap(const std::string& inFileRoot, const std::string& mapFile,
+               const std::vector<unsigned long>& hapPhysicalPositions);
 
   /// Set recRateAtMarker from geneticPositions and physicalPositions: the genetic distance per base pair from the
-  /// previous site, or 0 where the genetic distance is 0. Site 0 takes site 1's rate.
+  /// previous site, or 0 where the genetic distance is 0. Sites at the same base pair count as 1 bp apart, so the rate
+  /// stays finite. Site 0 takes site 1's rate.
   void computeRecombinationRates();
 
   /**

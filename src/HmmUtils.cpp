@@ -20,6 +20,7 @@
 #include <cmath>
 #include <exception>
 #include <iomanip>
+#include <stdexcept>
 
 #include <fmt/format.h>
 
@@ -97,9 +98,22 @@ void printPctTime(const std::string& str, double fracTime, std::ostream& os)
      << std::setprecision(1) << std::fixed << 100.0 * fracTime << "%\n" << std::flush;
 }
 
+namespace
+{
+
+/// A burn-in of 0 cM is allowed: it means no burn-in
+void checkBurnIn(const float cmDist)
+{
+  if (!(cmDist >= 0.f)) {
+    throw std::invalid_argument(fmt::format("Burn-in distance must be at least 0 cM, but got {}", cmDist));
+  }
+}
+
+} // namespace
+
 unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned from, const float cmDist)
 {
-  assert(cmDist > 0.f);
+  checkBurnIn(cmDist);
   assert(geneticPositions.size() > from);
 
   float cumGenDist = 0.f;
@@ -112,15 +126,20 @@ unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned fr
 
 unsigned getToPosition(const std::vector<float>& geneticPositions, unsigned to, const float cmDist)
 {
-  assert(cmDist > 0.f);
-  assert(geneticPositions.size() >= to);
-
-  float cumGenDist = 0.f;
-  while (cumGenDist < cmDist && to + 1u < geneticPositions.size()) {
-    to++;
-    cumGenDist += (geneticPositions[to] - geneticPositions[to - 1u]) * 100.f;
+  checkBurnIn(cmDist);
+  if (to == 0u || to > geneticPositions.size()) {
+    throw std::invalid_argument(
+        fmt::format("Require 0 < to <= {} (the number of sites), but got {}", geneticPositions.size(), to));
   }
-  return std::min<unsigned>(to + 1u, static_cast<unsigned>(geneticPositions.size()));
+
+  // Walk right from the last site of the window, to - 1, as getFromPosition walks left from its first site
+  unsigned last = to - 1u;
+  float cumGenDist = 0.f;
+  while (cumGenDist < cmDist && last + 1u < geneticPositions.size()) {
+    last++;
+    cumGenDist += (geneticPositions[last] - geneticPositions[last - 1u]) * 100.f;
+  }
+  return last + 1u;
 }
 
 std::pair<unsigned long, unsigned long> hapToDipId(unsigned long hapId)

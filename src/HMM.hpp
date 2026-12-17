@@ -111,7 +111,6 @@ class HMM
   /** Calculated by the data module in the HMM constructor */
   std::vector<std::vector<int>> undistinguishedCounts;
 
-  bool noBatches;
   uint64 currPair = 0;
 
   double timeASMC = 0.0;
@@ -122,7 +121,8 @@ class HMM
   unsigned int endBatch;
   std::vector<unsigned int> fromBatch;
   std::vector<unsigned int> toBatch;
-  float mCmBurnIn = 0.5f;
+  static constexpr float defaultCmBurnIn = 0.5f;
+  float mCmBurnIn = defaultCmBurnIn;
   unsigned long int cpt = 0;
   unsigned long int nbSegmentsDetected = 0;
   unsigned long int nbBatch;
@@ -130,6 +130,19 @@ class HMM
 
   const int precision = 2;
   const float minGenetic = 1e-10f;
+
+  // The largest genetic distance, in Morgans, with transition tables in the decoding quantities (about 0.3)
+  float m_maxTransitionDistance = 0.f;
+
+  /**
+   * The key of the transition tables for a rounded genetic distance, in Morgans. Distances beyond the largest table
+   * use it: over 0.3 M the chance of no recombination is about e^-9 even for the most recent state, so the
+   * transitions are already at their stationary values.
+   */
+  float transitionKey(float recDist) const;
+
+  /// Warn if any marker gap is longer than the largest transition table, and so uses it (see transitionKey)
+  void warnOfLongMarkerGaps() const;
 
   std::vector<PairObservations> m_observationsBatch;
 
@@ -142,6 +155,10 @@ class HMM
   // than resizing it, so results shared by shareDecodePairsReturnStruct (to Python) keep the values of the call that
   // made them, and arrays viewing them never point at freed memory.
   std::shared_ptr<DecodePairsReturnStruct> m_decodePairsReturnStruct = std::make_shared<DecodePairsReturnStruct>();
+
+  // Whether batches fill m_decodePairsReturnStruct. startDecodePairsResults sizes it for decodePairs's pairs and sets
+  // this; decodeAll clears it, because it returns posterior sums and its pairs would overrun the struct.
+  bool m_fillDecodePairsResults = false;
 
   // output options
   bool m_storePerPairPosteriorMean = false;
@@ -175,11 +192,14 @@ public:
   // constructor
   HMM(Data _data, const DecodingParams& _decodingParams, int _scalingSkip = 1);
 
-  /// Decodes all pairs. Returns a sum of all decoded posteriors (sequenceLength x
-  /// states).
+  /// Decodes all pairs of job jobInd of jobs over whole chromosomes, with the default burn-in, whatever window an earlier
+  /// decodeHapPairs call used. The posterior sums go to getDecodingReturnValues; per-pair results are written to files
+  /// if requested, but not stored in getDecodePairsReturnStruct.
   void decodeAll(int jobs, int jobInd);
 
-  /// The FastSMC version that takes a from and a to
+  /// Non-batched posterior over sites [from, to), used as a reference for the batched code. Indexed [state][site] over
+  /// all sites, zero outside [from, to).
+  /// @throws std::invalid_argument unless 0 <= from < to <= the number of sites
   std::vector<std::vector<float>> decode(const PairObservations& observations, unsigned from, unsigned to);
 
   /// Non-batched forward pass over sites [from, to), used as a reference for the batched code. Returns alpha indexed
@@ -201,8 +221,7 @@ public:
   /// decode a single pair
   ///
   /// i and j must be a valid index in `individuals`
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
-  /// observationBatch array is full
+  /// the pair is saved and processing is delayed until the observationBatch array is full
   ///
   /// @param i index of first individual
   /// @param j index of second individual
@@ -212,8 +231,7 @@ public:
   /// decode a single hap pair
   ///
   /// i and j must be a valid index in 2 * num_individuals
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
-  /// observationBatch array is full
+  /// the pair is saved and processing is delayed until the observationBatch array is full
   ///
   /// @param i hap index of first hap
   /// @param j hap index of second hap
@@ -223,7 +241,7 @@ public:
   /// decode a list of pairs
   ///
   /// the input pairs are described using two vectors of indices of `individuals`.
-  /// if noBatches is not set then the pairs are processed in batches for efficiency.
+  /// the pairs are processed in batches for efficiency.
   /// This means that after the call to `decodePairs` there might be unprocessed pairs
   /// waiting for the buffer to be full. Use `finishDecoding` to process these.
   ///
@@ -235,7 +253,7 @@ public:
   /// decode a list of pairs index by their haplotype indices
   ///
   /// the input pairs are described using two vectors of indices of `haplotypes`.
-  /// if noBatches is not set then the pairs are processed in batches for efficiency.
+  /// the pairs are processed in batches for efficiency.
   /// This means that after the call to `decodePairs` there might be unprocessed pairs
   /// waiting for the buffer to be full. Use `finishDecoding` to process these.
   ///
@@ -282,7 +300,7 @@ public:
   ///
   /// i and j must be a valid index in `individuals`, `fromPosition` and `toPosition`
   /// must be less than the size of ?
-  /// if noBatches is not set then the pair is saved and processing is delayed until the
+  /// the pair is saved and processing is delayed until the
   /// observationBatch array is full. This is only efficient if subseqent pairs overlap
   /// in the range `fromPosition` -> `toPosition`
   ///
@@ -474,7 +492,14 @@ private:
   struct BatchSummaries {
     Eigen::Array<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> posteriorMeans;
     Eigen::Array<int, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> maps;
+    long int numZeroPosteriors = 0; // (site, pair) posteriors that summed to zero, see warnOfZeroPosteriors
   };
+
+  bool m_warnedOfZeroPosteriors = false;
+
+  /// Warn, once per HMM, if any posterior summed to zero. Such a posterior is left at zero rather than NaN, so its
+  /// posterior mean is 0 and its MAP state is 0.
+  void warnOfZeroPosteriors(long int numZeroPosteriors);
 
   /// Buffers for decoding batches with forward checkpointing, owned by one thread and reused across its batches.
   struct CheckpointedDecodeBuffers {
@@ -548,6 +573,10 @@ private:
 
   float getPosteriorMean(const std::vector<float>& posterior);
 
+  /// Whether a decoded ASMC batch needs writePerPairOutput: for per-pair means or MAPs, or to fill decodePairs's
+  /// results
+  bool needsPerPairOutput() const;
+
   // will eventually write binary output instead of gzipped
   void writePerPairOutput(int actualBatchSize, int paddedBatchSize, const std::vector<PairObservations>& obsBatch);
   void writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize,
@@ -556,8 +585,6 @@ private:
   // *********************************************************************
   // non-batched computations (for debugging and pedagogical reasons only)
   // *********************************************************************
-
-  std::vector<float> getEmission(int pos, int distinguished, int undistinguished, int emissionIndex);
 
   void getNextAlpha(float recDistFromPrevious, std::vector<float>& alphaC, std::vector<float>& previousAlpha,
                     std::vector<float>& nextAlpha, std::vector<float>& emission1AtSite,

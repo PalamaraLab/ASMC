@@ -36,8 +36,8 @@ namespace fs = std::filesystem;
 DecodingParams::DecodingParams()
     : inFileRoot(""), decodingQuantFile(""), outFileRoot(inFileRoot), jobs(1), jobInd(1), decodingModeString("array"),
       decodingSequence(false), usingCSFS(true), compress(false), useAncestral(false), skipCSFSdistance(0.f),
-      noBatches(false), doPosteriorSums(false), doPerPairPosteriorMean(false), expectedCoalTimesFile(""),
-      withinOnly(false), doMajorMinorPosteriorSums(false), doPerPairMAP(false)
+      doPosteriorSums(false), doPerPairPosteriorMean(false), expectedCoalTimesFile(""), withinOnly(false),
+      doMajorMinorPosteriorSums(false), doPerPairMAP(false)
 {
   // Set the decoding mode and folding from decodingModeString and useAncestral, as the other constructors do
   resolveDecodingMode();
@@ -46,13 +46,13 @@ DecodingParams::DecodingParams()
 DecodingParams::DecodingParams(std::string _inFileRoot, std::string _decodingQuantFile, std::string _outFileRoot,
                                int _jobs, int _jobInd, std::string _decodingModeString, bool _decodingSequence,
                                bool _usingCSFS, bool _compress, bool _useAncestral, float _skipCSFSdistance,
-                               bool _noBatches, bool _doPosteriorSums, bool _doPerPairPosteriorMean,
-                               std::string _expectedCoalTimesFile, bool _withinOnly, bool _doMajorMinorPosteriorSums,
-                               bool _doPerPairMAP, std::string _mapFile)
+                               bool _doPosteriorSums, bool _doPerPairPosteriorMean, std::string _expectedCoalTimesFile,
+                               bool _withinOnly, bool _doMajorMinorPosteriorSums, bool _doPerPairMAP,
+                               std::string _mapFile)
     : inFileRoot(_inFileRoot), decodingQuantFile(_decodingQuantFile), mapFile(std::move(_mapFile)),
       outFileRoot(_outFileRoot), jobs(_jobs), jobInd(_jobInd), decodingModeString(_decodingModeString),
       decodingSequence(_decodingSequence), usingCSFS(_usingCSFS), compress(_compress), useAncestral(_useAncestral),
-      skipCSFSdistance(_skipCSFSdistance), noBatches(_noBatches), doPosteriorSums(_doPosteriorSums),
+      skipCSFSdistance(_skipCSFSdistance), doPosteriorSums(_doPosteriorSums),
       doPerPairPosteriorMean(_doPerPairPosteriorMean), expectedCoalTimesFile(_expectedCoalTimesFile),
       withinOnly(_withinOnly), doMajorMinorPosteriorSums(_doMajorMinorPosteriorSums), doPerPairMAP(_doPerPairMAP)
 {
@@ -104,9 +104,6 @@ bool DecodingParams::processCommandLineArgs(int argc, char* argv[])
   // note: currently flipping major/minor when reading data. Instead, assume it's correctly coded to begin with
   ("useAncestral", po::bool_switch(&useAncestral)->default_value(false),
    "Assume ancestral alleles are coded as 1 in input (will assume 1 = minor otherwise)")
-  // for debugging and pedagogical reasons.
- // ("noBatches", po::bool_switch(&noBatches)->default_value(false),
- //  "Do not decode in batches (for debugging, will remove)")
   // NaN means "not set", so that --compress can tell whether the user also gave a distance
   ("skipCSFSdistance", po::value<float>(&skipCSFSdistance)->default_value(std::numeric_limits<float>::quiet_NaN(), "0"),
    "Genetic distance between two CSFS emissions")
@@ -228,9 +225,6 @@ bool DecodingParams::processCommandLineArgsFastSMC(int argc, char* argv[])
       ("compress", po::bool_switch(&compress)->default_value(false),
        "Compress emission to binary (no CSFS). [default 0/off]")
 
-      // TODO: for debug. remove?
-      ("noBatches", po::bool_switch(&noBatches)->default_value(false),
-       "Do not decode in batches. [default 0/off]")
       ("skipCSFSdistance", po::value<float>(&skipCSFSdistance)->default_value(std::numeric_limits<float>::quiet_NaN()),
        "Genetic distance between two CSFS emissions")
 
@@ -411,11 +405,7 @@ bool DecodingParams::validateParamsFastSMC()
 
   std::cout << "Binary output ? " << BIN_OUT << std::endl;
   std::cout << "Time threshold to define IBD in generations : " << time << std::endl;
-  std::cout << "Use batches ? " << !noBatches << std::endl;
-
-  if (!noBatches) {
-    std::cout << "Batch size : " << batchSize << std::endl;
-  }
+  std::cout << "Batch size : " << batchSize << std::endl;
 
   std::cout << "Running job " << jobInd << " of " << jobs << std::endl;
   std::cout << "Recall level " << recallThreshold << std::endl;
@@ -467,7 +457,6 @@ bool DecodingParams::printDecodingParams()
   std::cout << "compress: " << compress << std::endl;
   std::cout << "useAncestral: " << useAncestral << std::endl;
   std::cout << "skipCSFSdistance: " << skipCSFSdistance << std::endl;
-  std::cout << "noBatches: " << noBatches << std::endl;
   return true;
 }
 
