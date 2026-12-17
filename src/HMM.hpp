@@ -577,8 +577,17 @@ private:
   // --posteriorSums
   void augmentSumOverPairs(std::vector<PairObservations>& obsBatch, int actualBatchSize, int paddedBatchSize, unsigned from, unsigned to);
 
+  /**
+   * FastSMC's per-segment age estimate: the expected time of the state that maximises posterior / prior, roughly the
+   * most likely age given the data alone. Despite the name, not the MAP, which ASMC's per-pair MAPs and
+   * decodeSummarize take as argmax(posterior).
+   *
+   * @param posterior the posterior summed over the segment's sites, one entry per state considered (all states, or
+   * those below the time threshold with conditional age estimates)
+   */
   float getMAP(std::vector<float> posterior);
 
+  /// FastSMC's per-segment posterior mean age: the mean of the normalised summed posterior (see getMAP)
   float getPosteriorMean(const std::vector<float>& posterior);
 
   /// Whether a decoded ASMC batch needs writePerPairOutput: for per-pair means or MAPs, or to fill decodePairs's

@@ -129,7 +129,7 @@ line.ibdEnd
 line.lengthInCentimorgans
 line.ibdScore
 line.postEst
-line.mapEst
+line.mapEst  # the maximum-likelihood age estimate, not a MAP: see "Output format" in fastsmc.md
 
 line.toString()
 ```

@@ -211,7 +211,8 @@ bool DecodingParams::processCommandLineArgsFastSMC(int argc, char* argv[])
       ("segmentLength", po::value<bool>(&outputIbdSegmentLength)->default_value(true)->implicit_value(true),
        "Output length in centimorgans of each IBD segment. [default 1/on; --segmentLength=0 for off]")
       ("perPairMAP", po::value<bool>(&doPerPairMAP)->default_value(true)->implicit_value(true),
-       "Output per-pair MAP for each IBD segment. [default 1/on; --perPairMAP=0 for off]")
+       "Output the maximum-likelihood age estimate (summed posterior / prior) for each IBD segment. Despite the "
+       "name, not a MAP. [default 1/on; --perPairMAP=0 for off]")
       ("perPairPosteriorMeans", po::value<bool>(&doPerPairPosteriorMean)->default_value(true)->implicit_value(true),
        "Output per-pair posterior means for each IBD segment. [default 1/on; --perPairPosteriorMeans=0 for off]")
       ("noConditionalAgeEstimates", po::bool_switch(&noConditionalAgeEstimates)->default_value(false),
