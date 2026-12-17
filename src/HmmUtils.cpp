@@ -127,14 +127,19 @@ unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned fr
 unsigned getToPosition(const std::vector<float>& geneticPositions, unsigned to, const float cmDist)
 {
   checkBurnIn(cmDist);
-  assert(geneticPositions.size() >= to);
-
-  float cumGenDist = 0.f;
-  while (cumGenDist < cmDist && to + 1u < geneticPositions.size()) {
-    to++;
-    cumGenDist += (geneticPositions[to] - geneticPositions[to - 1u]) * 100.f;
+  if (to == 0u || to > geneticPositions.size()) {
+    throw std::invalid_argument(
+        fmt::format("Require 0 < to <= {} (the number of sites), but got {}", geneticPositions.size(), to));
   }
-  return std::min<unsigned>(to + 1u, static_cast<unsigned>(geneticPositions.size()));
+
+  // Walk right from the last site of the window, to - 1, as getFromPosition walks left from its first site
+  unsigned last = to - 1u;
+  float cumGenDist = 0.f;
+  while (cumGenDist < cmDist && last + 1u < geneticPositions.size()) {
+    last++;
+    cumGenDist += (geneticPositions[last] - geneticPositions[last - 1u]) * 100.f;
+  }
+  return last + 1u;
 }
 
 std::pair<unsigned long, unsigned long> hapToDipId(unsigned long hapId)

@@ -111,6 +111,11 @@ HMM::HMM(Data _data, const DecodingParams& _decodingParams, int _scalingSkip)
   emission2minus0AtSite = vector<vector<float>>(sequenceLength, vector<float>(states));
   prepareEmissions();
 
+  for (const auto& [distance, table] : m_decodingQuant.Bvectors) {
+    m_maxTransitionDistance = std::max(m_maxTransitionDistance, distance);
+  }
+  warnOfLongMarkerGaps();
+
   m_batchSize = decodingParams.batchSize;
   asmc::validateBatchSize(m_batchSize);
 
@@ -150,6 +155,29 @@ HMM::HMM(Data _data, const DecodingParams& _decodingParams, int _scalingSkip)
   m_decodingReturnValues.siteWasFlippedDuringFolding = data.siteWasFlippedDuringFolding;
 }
 
+float HMM::transitionKey(const float recDist) const
+{
+  return std::min(recDist, m_maxTransitionDistance);
+}
+
+void HMM::warnOfLongMarkerGaps() const
+{
+  long int numLongGaps = 0;
+  for (long int pos = 1; pos < sequenceLength; pos++) {
+    const float recDist =
+        asmc::roundMorgans(data.geneticPositions[pos] - data.geneticPositions[pos - 1], precision, minGenetic);
+    if (recDist > m_maxTransitionDistance) {
+      ++numLongGaps;
+    }
+  }
+  if (numLongGaps > 0) {
+    std::cerr << fmt::format("Warning: {} marker gaps are longer than {} cM, the longest the decoding quantities "
+                             "cover. They are decoded as if they were {} cM, which gives the same transitions to "
+                             "within about e^-9.\n",
+                             numLongGaps, 100.f * m_maxTransitionDistance, 100.f * m_maxTransitionDistance);
+  }
+}
+
 PairObservations HMM::makePairObs(int_least8_t iHap, unsigned int ind1, int_least8_t jHap, unsigned int ind2)
 {
   PairObservations ret;
@@ -185,8 +213,9 @@ void HMM::prepareEmissions()
   undistinguishedCounts = data.calculateUndistinguishedCounts(m_decodingQuant.CSFSSamples);
 
   if (decodingParams.skipCSFSdistance < std::numeric_limits<float>::infinity()) {
+    // Site 0 uses the CSFS, so the spacing is measured from it
     useCSFSatThisPosition[0] = true;
-    float lastGenCSFSwasUsed = 0.f;
+    float lastGenCSFSwasUsed = data.geneticPositions[0];
     for (int pos = 1; pos < sequenceLength; pos++) {
       if (data.geneticPositions[pos] - lastGenCSFSwasUsed >= decodingParams.skipCSFSdistance) {
         // this position is a CSFS position
@@ -704,8 +733,8 @@ void HMM::summarisePosteriorAtSite(Eigen::Ref<Eigen::ArrayXf> alpha, const int b
 {
   // The kernel decodeBatch applies to all sites at once, here applied to one site, so the posterior is bit-identical
   const long int siteStride = static_cast<long int>(states) * batchSize;
-  asmc::normalizeAlphaWithBeta(alpha, buffers.beta.head(siteStride), buffers.posteriorSums.head(batchSize), batchSize,
-                               states, 0, 1);
+  summaries.numZeroPosteriors += asmc::normalizeAlphaWithBeta(
+      alpha, buffers.beta.head(siteStride), buffers.posteriorSums.head(batchSize), batchSize, states, 0, 1);
 
   // The same loop order as writePerPairOutput, so the sums are bit-identical too
   const auto numRealPairs = static_cast<int>(numPairs);
@@ -730,10 +759,20 @@ void HMM::summarisePosteriorAtSite(Eigen::Ref<Eigen::ArrayXf> alpha, const int b
   }
 }
 
+void HMM::warnOfZeroPosteriors(const long int numZeroPosteriors)
+{
+  if (numZeroPosteriors > 0 && !m_warnedOfZeroPosteriors) {
+    std::cerr << "Warning: at some sites a pair's posterior summed to zero (no state was possible). Those posteriors "
+                 "are set to zero, so their posterior mean is 0 and their MAP state is 0.\n";
+    m_warnedOfZeroPosteriors = true;
+  }
+}
+
 void HMM::storeBatchSummaries(const std::vector<PairBatch>& batches, const std::vector<BatchSummaries>& summaries)
 {
   for (std::size_t batchIdx = 0; batchIdx < batches.size(); ++batchIdx) {
     const PairBatch& batch = batches[batchIdx];
+    warnOfZeroPosteriors(summaries[batchIdx].numZeroPosteriors);
     for (std::size_t pairInBatch = 0; pairInBatch < batch.numPairs; ++pairInBatch) {
       const PairObservations& obs = batch.pairs[pairInBatch];
       const auto outRow = static_cast<Eigen::Index>(batch.firstPair + pairInBatch);
@@ -770,9 +809,10 @@ void HMM::decodeFromHashing(const uint indivID1, const uint indivID2, const uint
 
   PairObservations observation = makePairObs(indivID1 % 2 == 0 ? 1 : 2, jInd, indivID2 % 2 == 0 ? 1 : 2, iInd);
 
+  // Hashing gives the last site of the match (as writePairIBD takes it), but toBatch is exclusive, as everywhere else
   nbBatch = cpt % static_cast<unsigned long>(m_batchSize);
   fromBatch[nbBatch] = fromPosition;
-  toBatch[nbBatch] = toPosition;
+  toBatch[nbBatch] = std::min(toPosition + 1u, static_cast<unsigned>(sequenceLength));
   addToBatch(batchObservations, observation);
   cpt++;
   if (cpt % 10000 == 0) {
@@ -938,7 +978,8 @@ void HMM::decodeBatch(const vector<PairObservations>& obsBatch, const unsigned f
 
   // combine (alpha * beta), normalize and store
   Eigen::Map<Eigen::ArrayXf> scale(obsIsZeroBatch.data(), obsIsZeroBatch.size()); // reuse buffer but rename to be less confusing
-  asmc::normalizeAlphaWithBeta(m_alphaBuffer, m_betaBuffer, scale, curBatchSize, states, from, to);
+  warnOfZeroPosteriors(
+      asmc::normalizeAlphaWithBeta(m_alphaBuffer, m_betaBuffer, scale, curBatchSize, states, from, to));
 
   auto t3 = std::chrono::high_resolution_clock::now();
   ticksCombine += t3 - t2;
@@ -1070,9 +1111,10 @@ void HMM::getNextAlphaBatched(float recDistFromPrevious, Eigen::Ref<Eigen::Array
                               const std::vector<float>& emission2minus0AtSite)
 {
 
-  const float* B = &m_decodingQuant.Bvectors.at(recDistFromPrevious)[0];
-  const float* U = &m_decodingQuant.Uvectors.at(recDistFromPrevious)[0];
-  const float* D = &m_decodingQuant.Dvectors.at(recDistFromPrevious)[0];
+  const float key = transitionKey(recDistFromPrevious);
+  const float* B = &m_decodingQuant.Bvectors.at(key)[0];
+  const float* U = &m_decodingQuant.Uvectors.at(key)[0];
+  const float* D = &m_decodingQuant.Dvectors.at(key)[0];
 
   alphaC.segment((states - 1) * curBatchSize, curBatchSize) =
       previousAlpha.segment((states - 1) * curBatchSize, curBatchSize);
@@ -1115,10 +1157,11 @@ void HMM::getPreviousBetaBatched(float recDistFromPrevious, int curBatchSize, Ei
                                  const std::vector<float>& emission0minus1AtSite,
                                  const std::vector<float>& emission2minus0AtSite)
 {
-  const vector<float>& B = m_decodingQuant.Bvectors.at(recDistFromPrevious);
-  const vector<float>& U = m_decodingQuant.Uvectors.at(recDistFromPrevious);
-  const vector<float>& RR = m_decodingQuant.rowRatioVectors.at(recDistFromPrevious);
-  const vector<float>& D = m_decodingQuant.Dvectors.at(recDistFromPrevious);
+  const float key = transitionKey(recDistFromPrevious);
+  const vector<float>& B = m_decodingQuant.Bvectors.at(key);
+  const vector<float>& U = m_decodingQuant.Uvectors.at(key);
+  const vector<float>& RR = m_decodingQuant.rowRatioVectors.at(key);
+  const vector<float>& D = m_decodingQuant.Dvectors.at(key);
 
   asmc::computeBetaEmissionProduct(vec, lastComputedBeta, obsIsZeroBatch, obsIsTwoBatch, emission1AtSite,
                                    emission0minus1AtSite, emission2minus0AtSite, curBatchSize, states, pos);
@@ -1309,7 +1352,9 @@ void HMM::writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize, co
 
       if (decodingParams.doPerPairPosteriorMean || decodingParams.doPerPairMAP) {
         for (uint k = 0; k < ageThreshold; k++) {
-          float posterior_pos_state_pair = m_alphaBuffer[(pos * states + k) * paddedBatchSize + v];
+          // 64-bit index: pos * states * batch size can exceed 2^32
+          float posterior_pos_state_pair =
+              m_alphaBuffer[(static_cast<long int>(pos) * states + k) * paddedBatchSize + v];
           posterior[k] = posterior_pos_state_pair;
           prev_sum_posterior_per_state[k] = sum_posterior_per_state[k];
           sum_posterior_per_state[k] += posterior_pos_state_pair;
@@ -1319,7 +1364,8 @@ void HMM::writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize, co
         }
       } else {
         for (uint k = 0; k < stateThreshold; k++) {
-          float posterior_pos_state_pair = m_alphaBuffer[(pos * states + k) * paddedBatchSize + v];
+          float posterior_pos_state_pair =
+              m_alphaBuffer[(static_cast<long int>(pos) * states + k) * paddedBatchSize + v];
           sum += posterior_pos_state_pair;
         }
       }
@@ -1707,9 +1753,10 @@ void HMM::getNextAlpha(float recDistFromPrevious, vector<float>& alphaC, vector<
   for (int k = m_decodingQuant.states - 2; k >= 0; k--) {
     alphaC[k] = alphaC[k + 1] + previousAlpha[k];
   }
-  const float* B = &m_decodingQuant.Bvectors.at(recDistFromPrevious)[0];
-  const float* U = &m_decodingQuant.Uvectors.at(recDistFromPrevious)[0];
-  const float* D = &m_decodingQuant.Dvectors.at(recDistFromPrevious)[0];
+  const float key = transitionKey(recDistFromPrevious);
+  const float* B = &m_decodingQuant.Bvectors.at(key)[0];
+  const float* U = &m_decodingQuant.Uvectors.at(key)[0];
+  const float* D = &m_decodingQuant.Dvectors.at(key)[0];
   float AUc = 0;
   for (uint k = 0; k < m_decodingQuant.states; k++) {
     if (k)
@@ -1795,20 +1842,21 @@ void HMM::getPreviousBeta(float recDistFromPrevious, vector<float>& lastComputed
     vec[k] = lastComputedBeta[k] * currentEmission_k;
   }
   // compute below table
+  const float key = transitionKey(recDistFromPrevious);
   float sum = 0;
-  const vector<float>& B = m_decodingQuant.Bvectors.at(recDistFromPrevious);
+  const vector<float>& B = m_decodingQuant.Bvectors.at(key);
   for (int k = 1; k < states; k++) {
     sum += B[k - 1] * vec[k - 1];
     BL[k] = sum;
   }
   // compute above table
-  const vector<float>& U = m_decodingQuant.Uvectors.at(recDistFromPrevious);
-  const vector<float>& RR = m_decodingQuant.rowRatioVectors.at(recDistFromPrevious);
+  const vector<float>& U = m_decodingQuant.Uvectors.at(key);
+  const vector<float>& RR = m_decodingQuant.rowRatioVectors.at(key);
   for (int k = states - 2; k >= 0; k--) {
     BU[k] = vec[k + 1] * U[k] + RR[k] * BU[k + 1];
   }
   // put them together
-  const vector<float>& D = m_decodingQuant.Dvectors.at(recDistFromPrevious);
+  const vector<float>& D = m_decodingQuant.Dvectors.at(key);
   for (int k = 0; k < states; k++) {
     currentBeta[k] = BL[k] + vec[k] * D[k] + BU[k];
   }

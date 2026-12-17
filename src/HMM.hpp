@@ -131,6 +131,19 @@ class HMM
   const int precision = 2;
   const float minGenetic = 1e-10f;
 
+  // The largest genetic distance, in Morgans, with transition tables in the decoding quantities (about 0.3)
+  float m_maxTransitionDistance = 0.f;
+
+  /**
+   * The key of the transition tables for a rounded genetic distance, in Morgans. Distances beyond the largest table
+   * use it: over 0.3 M the chance of no recombination is about e^-9 even for the most recent state, so the
+   * transitions are already at their stationary values.
+   */
+  float transitionKey(float recDist) const;
+
+  /// Warn if any marker gap is longer than the largest transition table, and so uses it (see transitionKey)
+  void warnOfLongMarkerGaps() const;
+
   std::vector<PairObservations> m_observationsBatch;
 
   // output
@@ -479,7 +492,14 @@ private:
   struct BatchSummaries {
     Eigen::Array<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> posteriorMeans;
     Eigen::Array<int, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> maps;
+    long int numZeroPosteriors = 0; // (site, pair) posteriors that summed to zero, see warnOfZeroPosteriors
   };
+
+  bool m_warnedOfZeroPosteriors = false;
+
+  /// Warn, once per HMM, if any posterior summed to zero. Such a posterior is left at zero rather than NaN, so its
+  /// posterior mean is 0 and its MAP state is 0.
+  void warnOfZeroPosteriors(long int numZeroPosteriors);
 
   /// Buffers for decoding batches with forward checkpointing, owned by one thread and reused across its batches.
   struct CheckpointedDecodeBuffers {

@@ -26,6 +26,7 @@
 
 #include "Data.hpp"
 #include "DecodingParams.hpp"
+#include "data_module/GeneticMap.hpp"
 #include "test_fixtures.hpp"
 
 using Catch::Matchers::ContainsSubstring;
@@ -147,6 +148,59 @@ TEST_CASE("an explicit map file is used, and must exist", "[Data]")
 
   params.mapFile = temp.file("missing.map").string();
   CHECK_THROWS_WITH(Data(params), ContainsSubstring("missing.map does not exist"));
+}
+
+TEST_CASE("a map whose positions decrease is rejected", "[Data]")
+{
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+
+  SECTION("PLINK map, physical positions")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t0.1\t300\n1\trs3\t0.3\t200\n");
+    CHECK_THROWS_WITH(Data(asmc::test::makeTinyAsmcParams(input.root)),
+                      ContainsSubstring("physical positions must not decrease, but indices 1 and 2"));
+  }
+
+  SECTION("PLINK map, genetic positions")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t0.3\t200\n1\trs3\t0.1\t300\n");
+    CHECK_THROWS_WITH(Data(asmc::test::makeTinyAsmcParams(input.root)),
+                      ContainsSubstring("genetic positions must not decrease, but indices 1 and 2"));
+  }
+
+  SECTION("FastSMC genetic map")
+  {
+    const auto mapFile = temp.file("unsorted.gmap");
+    asmc::test::writeTextFile(mapFile, "pos\tchr\tcM\n100\t1\t0.1\n300\t1\t0.3\n200\t1\t0.2\n");
+    CHECK_THROWS_WITH(asmc::GeneticMap(mapFile.string()),
+                      ContainsSubstring("physical positions must not decrease, but indices 1 and 2"));
+  }
+}
+
+TEST_CASE("sites at the same base pair get a finite recombination rate", "[Data]")
+{
+  // The second site carries 0.1 cM at the same base pair as the first: the whole distance belongs to the marker
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+  asmc::test::writeTextFile(input.hapFile, "1 rs1 100 A G 0 1 1 0\n"
+                                           "1 rs2 100 A G 1 0 1 0\n"
+                                           "1 rs3 300 A G 0 0 1 1\n");
+  asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t0.1\t100\n1\trs3\t0.3\t300\n");
+
+  const Data data(asmc::test::makeTinyAsmcParams(input.root));
+  CHECK(data.recRateAtMarker.at(1) == data.geneticPositions.at(1) - data.geneticPositions.at(0));
+  CHECK(data.recRateAtMarker.at(1) > 0.f);
+}
+
+TEST_CASE("the haps file's positions must match the map's", "[Data]")
+{
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+  asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t0.1\t250\n1\trs3\t0.3\t300\n");
+
+  CHECK_THROWS_WITH(Data(asmc::test::makeTinyAsmcParams(input.root)),
+                    ContainsSubstring("Site 2 is at 200 bp in the haps file but at 250 bp in map"));
 }
 
 TEST_CASE("input files are found under every supported name", "[Data]")

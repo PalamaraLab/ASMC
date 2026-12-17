@@ -127,8 +127,8 @@ Data::Data(const DecodingParams& params)
     vector<pair<unsigned long, double>> geneticMap = readMapFastSMC(inFileRoot, params.mapFile);
     readHaps(inFileRoot, foldToMinorAlleles, geneticMap);
   } else {
-    readHaps(inFileRoot, foldToMinorAlleles);
-    readMap(inFileRoot, params.mapFile);
+    const std::vector<unsigned long> hapPhysicalPositions = readHaps(inFileRoot, foldToMinorAlleles);
+    readMap(inFileRoot, params.mapFile, hapPhysicalPositions);
   }
 }
 
@@ -261,7 +261,9 @@ void Data::computeRecombinationRates()
     if (genDistFromPrevious < std::numeric_limits<float>::epsilon()) {
       recRateAtMarker.at(i) = 0.f;
     } else {
-      recRateAtMarker.at(i) = genDistFromPrevious / physDistFromPrevious;
+      // Sites at the same base pair but different genetic positions would otherwise get an infinite rate. Treating
+      // them as 1 bp apart puts the whole genetic distance on the marker, which is what the rate is used for.
+      recRateAtMarker.at(i) = genDistFromPrevious / std::max(physDistFromPrevious, 1.f);
     }
   }
 
@@ -321,7 +323,8 @@ int Data::sampleHypergeometric(int populationSize, int numberOfSuccesses, int sa
   return ret;
 }
 
-void Data::readMap(const std::string& inFileRoot, const std::string& mapFile)
+void Data::readMap(const std::string& inFileRoot, const std::string& mapFile,
+                   const std::vector<unsigned long>& hapPhysicalPositions)
 {
   const std::string checkedMapFile = findMapFile(inFileRoot, mapFile);
   auto map = asmc::PlinkMap(checkedMapFile);
@@ -333,6 +336,16 @@ void Data::readMap(const std::string& inFileRoot, const std::string& mapFile)
 
   if (map.getGeneticPositions().empty()) {
     throw std::runtime_error(fmt::format("ERROR. Expected map {} to contain a column of genetic positions\n", checkedMapFile));
+  }
+
+  // The two files are only matched up by line, so a map for a different set of sites would otherwise go unnoticed
+  const std::vector<unsigned long>& mapPhysicalPositions = map.getPhysicalPositions();
+  const auto mismatch =
+      std::mismatch(hapPhysicalPositions.begin(), hapPhysicalPositions.end(), mapPhysicalPositions.begin());
+  if (mismatch.first != hapPhysicalPositions.end()) {
+    const auto site = std::distance(hapPhysicalPositions.begin(), mismatch.first);
+    throw std::runtime_error(fmt::format("ERROR. Site {} is at {} bp in the haps file but at {} bp in map {}\n",
+                                         site + 1, *mismatch.first, *mismatch.second, checkedMapFile));
   }
 
   SNP_IDs = map.getSnpIds();
@@ -498,7 +511,7 @@ int Data::parseChromosomeNumber(const std::string& chromosome)
   return isWholeNumber && number > 0 && number <= 1260 ? number : 0;
 }
 
-void Data::readHaps(string inFileRoot, bool foldToMinorAlleles)
+std::vector<unsigned long> Data::readHaps(string inFileRoot, bool foldToMinorAlleles)
 {
   FileUtils::AutoGzIfstream hapsBr;
   hapsBr.openOrExit(findHapsFile(inFileRoot));
@@ -507,6 +520,8 @@ void Data::readHaps(string inFileRoot, bool foldToMinorAlleles)
   unsigned long monomorphic = 0ul;
   totalSamplesCount = vector<int>(sites);
   derivedAlleleCounts = vector<int>(sites);
+  std::vector<unsigned long> hapPhysicalPositions;
+  hapPhysicalPositions.reserve(sites);
   string chr, snpID;
   unsigned long bp;
   string line;
@@ -521,6 +536,7 @@ void Data::readHaps(string inFileRoot, bool foldToMinorAlleles)
           fmt::format("ERROR: haps line has wrong length. Length is {}, but should be 4 * {} = {}.\n\tHaps line is: {}",
                       line.length(), famAndIndNameList.size(), 4 * famAndIndNameList.size(), line));
     }
+    hapPhysicalPositions.push_back(bp);
 
     int totalSamples = static_cast<int>(2 * famAndIndNameList.size());
     totalSamplesCount[pos] = totalSamples;
@@ -559,6 +575,7 @@ void Data::readHaps(string inFileRoot, bool foldToMinorAlleles)
 
   cout << "Read data for " << sampleSize * 2 << " haploid samples and " << pos << " markers, " << monomorphic
        << " of which are monomorphic. This job will focus on " << FamIDList.size() * 2 << " haploid samples." << endl;
+  return hapPhysicalPositions;
 }
 
 void Data::requireAllSitesRead(const unsigned long sitesRead) const
