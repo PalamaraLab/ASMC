@@ -180,6 +180,18 @@ void HMM::warnOfLongMarkerGaps() const
 
 PairObservations HMM::makePairObs(int_least8_t iHap, unsigned int ind1, int_least8_t jHap, unsigned int ind2)
 {
+  // makeBits picks genotype1 for haplotype 1 and genotype2 for anything else, so a 0-based haplotype would silently
+  // select the wrong one
+  if ((iHap != 1 && iHap != 2) || (jHap != 1 && jHap != 2)) {
+    throw std::invalid_argument(
+        fmt::format("Haplotypes must be 1 or 2 (the first or second of an individual), but got {} and {}",
+                    static_cast<int>(iHap), static_cast<int>(jHap)));
+  }
+  if (ind1 >= data.individuals.size() || ind2 >= data.individuals.size()) {
+    throw std::out_of_range(
+        fmt::format("Individuals must be below {}, but got {} and {}", data.individuals.size(), ind1, ind2));
+  }
+
   PairObservations ret;
   ret.iHap = iHap;
   ret.jHap = jHap;
@@ -212,7 +224,8 @@ void HMM::prepareEmissions()
 {
   undistinguishedCounts = data.calculateUndistinguishedCounts(m_decodingQuant.CSFSSamples);
 
-  if (decodingParams.skipCSFSdistance < std::numeric_limits<float>::infinity()) {
+  // usingCSFS is checked as well as the distance because Python can switch it off after the parameters were resolved
+  if (decodingParams.usingCSFS && decodingParams.skipCSFSdistance < std::numeric_limits<float>::infinity()) {
     // Site 0 uses the CSFS, so the spacing is measured from it
     useCSFSatThisPosition[0] = true;
     float lastGenCSFSwasUsed = data.geneticPositions[0];

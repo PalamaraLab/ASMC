@@ -216,6 +216,14 @@ public:
 
   std::pair<std::vector<float>, std::vector<float>> decodeSummarize(const PairObservations& observations);
 
+  /**
+   * The observations for the pair of haplotype iHap of individual ind1 and haplotype jHap of individual ind2.
+   *
+   * @param iHap, jHap 1 or 2: the first or second haplotype of the individual (not 0-based)
+   * @param ind1, ind2 indices into data.individuals
+   * @throws std::invalid_argument if a haplotype is not 1 or 2
+   * @throws std::out_of_range if an individual is out of range
+   */
   PairObservations makePairObs(int_least8_t iHap, unsigned int ind1, int_least8_t jHap, unsigned int ind2);
 
   /// decode a single pair

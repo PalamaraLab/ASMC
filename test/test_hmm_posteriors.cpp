@@ -506,6 +506,37 @@ TEST_CASE("the CSFS skip distance is measured from the first site", "[HMM]")
   }
 }
 
+// Python can set params.usingCSFS = False after the parameters were resolved. The HMM used to look only at
+// skipCSFSdistance, so the flag had no effect.
+TEST_CASE("switching usingCSFS off after construction decodes as compress does", "[HMM]")
+{
+  const Data full(arrayParams());
+  constexpr int numSites = 100;
+  const std::vector<int8_t> haplotypes = firstSitesHaplotypes(full, numSites);
+  const std::vector<int> physicalPositions(full.physicalPositions.begin(), full.physicalPositions.begin() + numSites);
+  const std::vector<float> geneticPositions(full.geneticPositions.begin(), full.geneticPositions.begin() + numSites);
+
+  DecodingParams switchedOff = makeParams("", "array");
+  switchedOff.usingCSFS = false;
+  DecodingParams compressed("", ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz", "", 1, 1,
+                            "array", false, true, /*_compress=*/true);
+  compressed.batchSize = batchSizeForAllTargets;
+
+  std::vector<DecodePairsReturnStruct> results;
+  for (const DecodingParams* params : {&switchedOff, &compressed}) {
+    const Data data(numSites, full.individuals.size(), physicalPositions, geneticPositions, haplotypes.data(),
+                    params->usingCSFS, params->foldData);
+    HMM hmm(data, *params);
+    results.push_back(decodeBatched(hmm, pairHapsA(), pairHapsB(), 0u, numSites, cmBurnIn));
+  }
+
+  for (auto pair = 0ul; pair < pairHapsA().size(); ++pair) {
+    INFO("pair " << pair);
+    const bool identical = (results.at(0).perPairPosteriors.at(pair) == results.at(1).perPairPosteriors.at(pair)).all();
+    CHECK(identical);
+  }
+}
+
 // In sequence mode, HMM::forwardBatch and HMM::backwardBatch take two steps per site. They used to keep the result of
 // the first step in the alpha and beta buffers, overwriting the stored alpha of the previous site and the stored beta
 // of the next site, so batched posteriors differed from HMM::decode by up to about 0.5.

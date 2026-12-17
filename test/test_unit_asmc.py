@@ -152,6 +152,13 @@ class TestASMCDecodePairsAPI(unittest.TestCase):
         for posterior in return_vals.per_pair_posteriors:
             self.assertTrue(np.allclose(np.sum(posterior, axis=0), 1.0, 1e-2))
 
+    def test_decoding_mode_passed_as_the_output_root_raises(self):
+        # ASMC(root, dq, 'sequence') used to write to 'sequence' and decode sequence data in array mode
+        input_files_root = str(data_dir / 'examples' / 'asmc' / 'exampleFile.n300')
+        dq_file = str(data_dir / 'decoding_quantities' / '30-100-2000_CEU.decodingQuantities.gz')
+        with self.assertRaises(ValueError):
+            ASMC(input_files_root, dq_file, 'sequence')
+
     def test_decode_pairs_sequence(self):
 
         input_files_root = str(data_dir / 'examples' / 'asmc' / 'exampleFile.n300')

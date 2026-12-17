@@ -16,6 +16,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -93,6 +94,15 @@ TEST_CASE("test ASMC decodePairsSequence", "[ASMC]")
       REQUIRE(result.perPairPosteriors.at(idx).colwise().sum().isOnes(1e-2));
     }
   }
+}
+
+TEST_CASE("a decoding mode passed as the output file root is rejected", "[ASMC]")
+{
+  // ASMC(root, dq, "sequence") used to write to "sequence" and decode sequence data in array mode
+  const char* const root = ASMC_DATA_DIR "/examples/asmc/exampleFile.n300.array";
+  const char* const dq = ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz";
+  CHECK_THROWS_AS(ASMC::ASMC(root, dq, "sequence"), std::invalid_argument);
+  CHECK_THROWS_AS(ASMC::ASMC(root, dq, "Array"), std::invalid_argument);
 }
 
 TEST_CASE("test other get methods", "[ASMC]")
