@@ -78,6 +78,7 @@ target_include_directories(ASMC_data_module PUBLIC ${ASMC_data_module_dir})
 set(ASMC_source
         ${ASMC_source_dir}/HMM.cpp
         ${ASMC_source_dir}/HmmUtils.cpp
+        ${ASMC_source_dir}/IbdSegments.cpp
         ${ASMC_source_dir}/BinaryDataReader.cpp
         ${ASMC_source_dir}/Cluster.cpp
         ${ASMC_source_dir}/Data.cpp
@@ -98,6 +99,7 @@ set(ASMC_headers
         ${ASMC_source_dir}/BinaryDataReader.hpp
         ${ASMC_source_dir}/HMM.hpp
         ${ASMC_source_dir}/HmmUtils.hpp
+        ${ASMC_source_dir}/IbdSegments.hpp
         ${ASMC_source_dir}/Data.hpp
         ${ASMC_source_dir}/DecodePairsReturnStruct.hpp
         ${ASMC_source_dir}/DecodingParams.hpp
@@ -141,6 +143,7 @@ set(ASMC_unit_tests
         ${ASMC_test_dir}/test_HMM.cpp
         ${ASMC_test_dir}/test_hmm_posteriors.cpp
         ${ASMC_test_dir}/test_hmm_utils.cpp
+        ${ASMC_test_dir}/test_ibd_segments.cpp
         ${ASMC_test_dir}/test_parallel_decoding.cpp
         ${ASMC_test_dir}/test_string_utils.cpp
         ${ASMC_test_dir}/test_test_fixtures.cpp
