@@ -59,6 +59,34 @@ TEST_CASE("HMM::decode over a one-site window", "[HMM]")
   REQUIRE_THROWS_AS(hmm.decode(obs, 0u, 1000000u), std::invalid_argument);
 }
 
+TEST_CASE("makePairObs rejects haplotypes other than 1 or 2, and individuals out of range", "[HMM]")
+{
+  const DecodingParams params(arrayRoot, decodingQuantities);
+  HMM hmm(Data(params), params);
+  const auto numIndividuals = static_cast<unsigned>(hmm.getData().individuals.size());
+
+  // A 0-based haplotype used to select the second haplotype of the individual without complaint
+  CHECK_THROWS_AS(hmm.makePairObs(0, 0, 1, 1), std::invalid_argument);
+  CHECK_THROWS_AS(hmm.makePairObs(1, 0, 3, 1), std::invalid_argument);
+  CHECK_THROWS_AS(hmm.makePairObs(1, numIndividuals, 1, 0), std::out_of_range);
+  CHECK_NOTHROW(hmm.makePairObs(2, numIndividuals - 1, 1, 0));
+}
+
+TEST_CASE("compressed emissions do not need enough samples for the CSFS", "[HMM]")
+{
+  // The tiny dataset has 4 haplotypes, fewer than the CSFS needs. compress used to leave usingCSFS on, so the HMM
+  // refused the data even though it never uses the CSFS.
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+  const std::string dq = ASMC_DATA_DIR "/decoding_quantities/10-20-2000_CEU.decodingQuantities.gz";
+
+  const DecodingParams csfsParams(input.root, dq);
+  CHECK_THROWS_AS(HMM(Data(csfsParams), csfsParams), std::runtime_error);
+
+  const DecodingParams compressParams(input.root, dq, "", 1, 1, "array", false, true, /*_compress=*/true);
+  CHECK_NOTHROW(HMM(Data(compressParams), compressParams));
+}
+
 TEST_CASE("HMM::decode over a window is zero outside it, not NaN", "[HMM]")
 {
   const DecodingParams params(arrayRoot, decodingQuantities);

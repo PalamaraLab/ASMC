@@ -30,12 +30,15 @@ private:
   bool fastSmcInvokedWithProgramOptions = false;
 
   /**
-   * Resolve skipCSFSdistance against compress. compress is shorthand for skipCSFSdistance = infinity, so it conflicts
-   * with any other distance. NaN means the distance was not set: it becomes infinity with compress and 0 (CSFS at every
-   * site) without. Running this more than once gives the same result, so parameters can be validated repeatedly.
+   * Resolve skipCSFSdistance against compress and usingCSFS. compress and usingCSFS = false are each shorthand for
+   * skipCSFSdistance = infinity, so they conflict with any other distance. NaN means the distance was not set: it
+   * becomes infinity with compress or usingCSFS = false, and 0 (CSFS at every site) otherwise. Afterwards usingCSFS
+   * says whether any site uses the CSFS. Running this more than once gives the same result, so parameters can be
+   * validated repeatedly.
    *
    * @param optionPrefix "--" when the parameters came from the command line, so that messages name the flags
-   * @throws std::invalid_argument if compress is combined with useAncestral or with a finite skipCSFSdistance
+   * @throws std::invalid_argument if compress is combined with useAncestral or with a finite skipCSFSdistance, or if
+   * usingCSFS = false is combined with a finite skipCSFSdistance
    */
   void resolveCompressAndCsfsDistance(const std::string& optionPrefix);
 
@@ -58,7 +61,7 @@ public:
   DecodingMode decodingMode = DecodingMode::arrayFolded;
   bool decodingSequence = false;
   bool foldData = false;
-  bool usingCSFS = false;
+  bool usingCSFS = false; // false turns the CSFS off, as compress does; see resolveCompressAndCsfsDistance
   bool compress = false;
   bool useAncestral = false;
   float skipCSFSdistance{};

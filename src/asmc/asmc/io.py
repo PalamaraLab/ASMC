@@ -293,7 +293,7 @@ def from_haps(haps_root: PathLike, dq_file: PathLike,
     params = DecodingParams(
         in_file_root=haps_root, dq_file=str(dq_file),
         out_file_root=haps_root, decoding_mode_string=decoding_mode,
-        using_CSFS=False,  # turned on unless skip_csfs_distance is infinite
+        using_CSFS=True,  # skip_csfs_distance decides: infinity turns the CSFS off
         use_ancestral=use_ancestral, skip_CSFS_distance=skip_csfs_distance,
         do_posterior_sums=True, do_major_minor_posterior_sums=True,
         do_per_pair_MAP=True)

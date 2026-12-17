@@ -38,6 +38,14 @@ class TestDecodingParams(unittest.TestCase):
         params = DecodingParams(self.inFileRoot, self.decodingQuantFile, compress=True)
         self.assertEqual(params.skipCSFSdistance, float('inf'))
 
+    def test_using_csfs_false_turns_the_csfs_off(self):
+        # The default distance of 0 used to turn using_CSFS back on, so using_CSFS=False did nothing
+        params = DecodingParams(self.inFileRoot, self.decodingQuantFile, using_CSFS=False)
+        self.assertEqual(params.skipCSFSdistance, float('inf'))
+        self.assertFalse(params.usingCSFS)
+        with self.assertRaises(ValueError):
+            DecodingParams(self.inFileRoot, self.decodingQuantFile, using_CSFS=False, skip_CSFS_distance=0.1)
+
     def test_invalid_parameters_raise_instead_of_exiting(self):
         with self.assertRaises(ValueError):
             DecodingParams(self.inFileRoot, self.decodingQuantFile, decoding_mode_string="nonsense")

@@ -66,6 +66,9 @@ public:
    * @param inFileRoot the input file root
    * @param decodingQuantFile the decoding quantities file
    * @param outFileRoot the output file root, default to the input file root
+   * @param decodingMode "array" or "sequence"
+   * @throws std::invalid_argument if outFileRoot is "array" or "sequence", which is almost certainly a decoding mode
+   * passed in the wrong place
    */
   ASMC(const std::string& inFileRoot, const std::string& decodingQuantFile, const std::string& outFileRoot = "",
        const std::string& decodingMode = "array");

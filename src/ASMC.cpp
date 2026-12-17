@@ -18,9 +18,12 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <cctype>
 #include <exception>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -44,6 +47,27 @@ long int numSitesInWindow(const unsigned from, unsigned to, const int numSites)
   return static_cast<long int>(to - from);
 }
 
+/**
+ * The output file root for the string constructor: outFileRoot, or inFileRoot if it is empty.
+ *
+ * The decoding mode comes after the output root, so ASMC(root, dq, "sequence") would otherwise write to "sequence" and
+ * silently decode sequence data in array mode.
+ *
+ * @throws std::invalid_argument if outFileRoot is a decoding mode name, in any case
+ */
+std::string outFileRootOrDefault(const std::string& inFileRoot, const std::string& outFileRoot)
+{
+  std::string lowerCase = outFileRoot;
+  std::transform(lowerCase.begin(), lowerCase.end(), lowerCase.begin(),
+                 [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (lowerCase == "array" || lowerCase == "sequence") {
+    throw std::invalid_argument(fmt::format("The output file root is \"{}\", which is a decoding mode. Pass the "
+                                            "decoding mode as the fourth argument, decoding_mode, instead.",
+                                            outFileRoot));
+  }
+  return outFileRoot.empty() ? inFileRoot : outFileRoot;
+}
+
 } // namespace
 
 ASMC::ASMC::ASMC(DecodingParams params) : mParams{std::move(params)}, mHmm{Data{mParams}, mParams}
@@ -60,7 +84,7 @@ ASMC::ASMC::ASMC(const std::string& inFileRoot, const std::string& decodingQuant
                  const std::string& decodingMode)
     : mParams{inFileRoot,
               decodingQuantFile,
-              outFileRoot.empty() ? inFileRoot : outFileRoot,
+              outFileRootOrDefault(inFileRoot, outFileRoot),
               1,
               1,
               decodingMode,

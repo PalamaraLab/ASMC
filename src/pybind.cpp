@@ -38,12 +38,12 @@ namespace {
 
 // Parameters for in-memory input. The validating constructor checks the decoding mode (in any case) and sets the
 // folding and CSFS options from use_ancestral and skip_csfs_distance, as for file input. It reads no input files.
-// usingCSFS starts false and is turned on unless skip_csfs_distance is infinite.
+// skip_csfs_distance alone decides whether the CSFS is used: infinity turns it off.
 DecodingParams makeDecodingParams(const std::string& dq_file, bool use_ancestral, float skip_csfs_distance,
                                   const std::string& decoding_mode)
 {
   return DecodingParams(/*_inFileRoot=*/"", dq_file, /*_outFileRoot=*/"", /*_jobs=*/1, /*_jobInd=*/1, decoding_mode,
-                        /*_decodingSequence=*/false, /*_usingCSFS=*/false, /*_compress=*/false, use_ancestral,
+                        /*_decodingSequence=*/false, /*_usingCSFS=*/true, /*_compress=*/false, use_ancestral,
                         skip_csfs_distance);
 }
 

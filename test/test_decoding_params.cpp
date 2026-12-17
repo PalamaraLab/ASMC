@@ -167,6 +167,40 @@ TEST_CASE("compress works without setting skipCSFSdistance", "[DecodingParams]")
   }
 }
 
+TEST_CASE("usingCSFS = false turns the CSFS off, and usingCSFS records whether it is used", "[DecodingParams]")
+{
+  const std::string inFileRoot = ASMC_DATA_DIR "/examples/asmc/exampleFile.n300.array";
+  const std::string decodingQuantFile = ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz";
+
+  SECTION("usingCSFS = false with the default distance is the same as compress")
+  {
+    // The default distance of 0 used to turn usingCSFS back on, so it did nothing
+    const DecodingParams params(inFileRoot, decodingQuantFile, "", 1, 1, "array", false, /*_usingCSFS=*/false);
+    CHECK(std::isinf(params.skipCSFSdistance));
+    CHECK_FALSE(params.usingCSFS);
+  }
+
+  SECTION("usingCSFS = false with an explicit distance is rejected")
+  {
+    CHECK_THROWS_AS(DecodingParams(inFileRoot, decodingQuantFile, "", 1, 1, "array", false, /*_usingCSFS=*/false, false,
+                                   false, /*_skipCSFSdistance=*/0.1f),
+                    std::invalid_argument);
+  }
+
+  SECTION("compress leaves usingCSFS off")
+  {
+    const DecodingParams params(inFileRoot, decodingQuantFile, "", 1, 1, "array", false, true, /*_compress=*/true);
+    CHECK_FALSE(params.usingCSFS);
+  }
+
+  SECTION("by default the CSFS is used at every site")
+  {
+    const DecodingParams params(inFileRoot, decodingQuantFile);
+    CHECK(params.skipCSFSdistance == 0.f);
+    CHECK(params.usingCSFS);
+  }
+}
+
 TEST_CASE("invalid parameters throw instead of exiting", "[DecodingParams]")
 {
   const std::string inFileRoot = ASMC_DATA_DIR "/examples/asmc/exampleFile.n300.array";

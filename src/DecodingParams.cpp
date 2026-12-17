@@ -499,6 +499,8 @@ bool DecodingParams::processOptions()
 void DecodingParams::resolveCompressAndCsfsDistance(const std::string& optionPrefix)
 {
   const std::string& del = optionPrefix;
+  // Infinity is what compress and usingCSFS = false themselves set, so accepting it lets this run more than once
+  const bool distanceSetByUser = !std::isnan(skipCSFSdistance) && !std::isinf(skipCSFSdistance);
 
   if (compress) {
     if (useAncestral) {
@@ -506,12 +508,19 @@ void DecodingParams::resolveCompressAndCsfsDistance(const std::string& optionPre
                                               "emission cannot use ancestral allele information.",
                                               del, del));
     }
-    // Infinity is what compress itself sets, so accepting it lets this run more than once
-    const bool distanceSetByUser = !std::isnan(skipCSFSdistance) && !std::isinf(skipCSFSdistance);
     if (distanceSetByUser) {
       throw std::invalid_argument(fmt::format("{}compress & {}skipCSFSdistance cannot be used together. {}compress is "
                                               "a shorthand for {}skipCSFSdistance Infinity.",
                                               del, del, del, del));
+    }
+    skipCSFSdistance = std::numeric_limits<float>::infinity();
+  } else if (!usingCSFS) {
+    // Turning the CSFS off is a request in its own right, so it wins over the default distance rather than being
+    // silently turned back on by it
+    if (distanceSetByUser) {
+      throw std::invalid_argument(fmt::format("usingCSFS = false & {}skipCSFSdistance cannot be used together. "
+                                              "usingCSFS = false is a shorthand for {}skipCSFSdistance Infinity.",
+                                              del, del));
     }
     skipCSFSdistance = std::numeric_limits<float>::infinity();
   } else if (std::isnan(skipCSFSdistance)) {
@@ -519,9 +528,8 @@ void DecodingParams::resolveCompressAndCsfsDistance(const std::string& optionPre
     skipCSFSdistance = 0.f;
   }
 
-  if (skipCSFSdistance != std::numeric_limits<float>::infinity()) {
-    usingCSFS = true;
-  }
+  // From here on, usingCSFS says whether any site uses the CSFS
+  usingCSFS = skipCSFSdistance != std::numeric_limits<float>::infinity();
 }
 
 void DecodingParams::resolveDecodingMode()
