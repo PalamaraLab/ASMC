@@ -68,7 +68,7 @@ change in future versions.
                                    [default = 3]
      --segmentLength               Output length in centimorgans of each IBD segment.
                                    [default 1/on; --segmentLength=0 for off]
-     --perPairMAP                  Output MAP age estimate for each IBD segment.
+     --perPairMAP                  Output the maximum-likelihood age estimate for each IBD segment (see Output format).
                                    [default 1/on; --perPairMAP=0 for off]
      --perPairPosteriorMeans       Output posterior mean age estimate for each IBD segment.
                                    [default 1/on; --perPairPosteriorMeans=0 for off]
@@ -168,7 +168,9 @@ with the following fields:
    9. (optional) Length in centimorgans of IBD segment
    10. IBD score
    11. (optional) Average mean posterior age estimate of the IBD segment
-   12. (optional) Average MAP age estimate of the IBD segment
+   12. (optional) Maximum-likelihood age estimate of the IBD segment
+
+Both age estimates come from the posteriors summed over the segment's sites. Field 11 is the mean of that summed posterior. Field 12 is the age of the time interval with the largest summed posterior divided by its prior probability: roughly the most likely age given the data alone. Despite the option's name (``--perPairMAP``), it is not a maximum a posteriori estimate: dividing by the prior removes the prior's weight. Unless ``--noConditionalAgeEstimates`` is set, both consider only ages below the time threshold.
 
 Binary output
 ~~~~~~~~~~~~~

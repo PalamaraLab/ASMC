@@ -159,6 +159,6 @@ For each line, the following attributes and methods are available:
    line.lengthInCentimorgans
    line.ibdScore
    line.postEst
-   line.mapEst
+   line.mapEst  # the maximum-likelihood age estimate, not a MAP: see "Output format" in the FastSMC page
 
    line.toString()
