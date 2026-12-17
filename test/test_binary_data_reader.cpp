@@ -17,8 +17,77 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "BinaryDataReader.hpp"
+#include "test_fixtures.hpp"
+
+#include <zlib.h>
+
+#include <stdexcept>
+#include <string>
 
 using Catch::Approx;
+
+namespace
+{
+
+/// The uncompressed contents of a gzipped file
+std::string readUncompressed(const std::string& path)
+{
+  gzFile file = gzopen(path.c_str(), "rb");
+  REQUIRE(file != nullptr);
+  std::string contents;
+  char buffer[4096];
+  int bytesRead = 0;
+  while ((bytesRead = gzread(file, buffer, sizeof(buffer))) > 0) {
+    contents.append(buffer, static_cast<std::size_t>(bytesRead));
+  }
+  gzclose(file);
+  return contents;
+}
+
+void writeCompressed(const std::string& path, const std::string& contents)
+{
+  gzFile file = gzopen(path.c_str(), "wb");
+  REQUIRE(file != nullptr);
+  REQUIRE(gzwrite(file, contents.data(), static_cast<unsigned>(contents.size())) == static_cast<int>(contents.size()));
+  gzclose(file);
+}
+
+void readAllLines(BinaryDataReader& reader)
+{
+  while (reader.moreLinesInFile()) {
+    reader.getNextLine();
+  }
+}
+
+} // namespace
+
+TEST_CASE("BinaryDataReader rejects truncated files", "[BinaryDataReader]")
+{
+  const std::string realFile = ASMC_DATA_DIR "/testing/fastsmc/binary_output.bibd.gz";
+  const std::string contents = readUncompressed(realFile);
+  const asmc::test::TempDirectory temp;
+  const std::string truncatedFile = temp.file("truncated.bibd.gz").string();
+
+  SECTION("in the header")
+  {
+    writeCompressed(truncatedFile, contents.substr(0, 6));
+    REQUIRE_THROWS_AS(BinaryDataReader(truncatedFile), std::runtime_error);
+  }
+
+  SECTION("in the last segment")
+  {
+    writeCompressed(truncatedFile, contents.substr(0, contents.size() - 2));
+    BinaryDataReader reader(truncatedFile);
+    REQUIRE_THROWS_AS(readAllLines(reader), std::runtime_error);
+  }
+
+  SECTION("reading past the last segment throws")
+  {
+    BinaryDataReader reader(realFile);
+    readAllLines(reader);
+    REQUIRE_THROWS_AS(reader.getNextLine(), std::out_of_range);
+  }
+}
 
 TEST_CASE("IbdPairDataLine default member test", "[BinaryDataReader]")
 {

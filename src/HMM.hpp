@@ -122,7 +122,8 @@ class HMM
   unsigned int endBatch;
   std::vector<unsigned int> fromBatch;
   std::vector<unsigned int> toBatch;
-  float mCmBurnIn = 0.5f;
+  static constexpr float defaultCmBurnIn = 0.5f;
+  float mCmBurnIn = defaultCmBurnIn;
   unsigned long int cpt = 0;
   unsigned long int nbSegmentsDetected = 0;
   unsigned long int nbBatch;
@@ -142,6 +143,10 @@ class HMM
   // than resizing it, so results shared by shareDecodePairsReturnStruct (to Python) keep the values of the call that
   // made them, and arrays viewing them never point at freed memory.
   std::shared_ptr<DecodePairsReturnStruct> m_decodePairsReturnStruct = std::make_shared<DecodePairsReturnStruct>();
+
+  // Whether batches fill m_decodePairsReturnStruct. startDecodePairsResults sizes it for decodePairs's pairs and sets
+  // this; decodeAll clears it, because it returns posterior sums and its pairs would overrun the struct.
+  bool m_fillDecodePairsResults = false;
 
   // output options
   bool m_storePerPairPosteriorMean = false;
@@ -175,8 +180,9 @@ public:
   // constructor
   HMM(Data _data, const DecodingParams& _decodingParams, int _scalingSkip = 1);
 
-  /// Decodes all pairs. Returns a sum of all decoded posteriors (sequenceLength x
-  /// states).
+  /// Decodes all pairs of job jobInd of jobs over whole chromosomes, with the default burn-in, whatever window an earlier
+  /// decodeHapPairs call used. The posterior sums go to getDecodingReturnValues; per-pair results are written to files
+  /// if requested, but not stored in getDecodePairsReturnStruct.
   void decodeAll(int jobs, int jobInd);
 
   /// The FastSMC version that takes a from and a to

@@ -267,6 +267,7 @@ void fillMatrixColumn(std::vector<std::vector<RealType>>& matrix, const std::vec
  * @param from the index to start at before moving leftward
  * @param cmDist the target distance in centimorgans before `from` that we want to travel before stopping the iteration
  * @return the index of a position just more than cmDist centimorgans before `from`
+ * @throws std::invalid_argument if cmDist is negative
  */
 unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned from, float cmDist = 0.5f);
 
@@ -282,6 +283,7 @@ unsigned getFromPosition(const std::vector<float>& geneticPositions, unsigned fr
  * @param to the index to start at before moving rightward
  * @param cmDist the target distance in centimorgans after `to` that we want to travel before stopping the iteration
  * @return the index of a position just more than cmDist centimorgans after `to`
+ * @throws std::invalid_argument if cmDist is negative
  */
 unsigned getToPosition(const std::vector<float>& geneticPositions, unsigned to, float cmDist = 0.5f);
 

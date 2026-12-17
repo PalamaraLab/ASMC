@@ -13,12 +13,114 @@
 //    You should have received a copy of the GNU General Public License
 //    along with ASMC.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "ASMC.hpp"
 #include "HMM.hpp"
+#include "test_fixtures.hpp"
+
+namespace
+{
+
+const char* const arrayRoot = ASMC_DATA_DIR "/examples/asmc/exampleFile.n300.array";
+const char* const decodingQuantities = ASMC_DATA_DIR "/decoding_quantities/30-100-2000_CEU.decodingQuantities.gz";
+
+/// ASMC parameters for job 8 of 1000 on the n300 array example, which decodes about 45 of the 44,850 pairs
+DecodingParams smallJobParams(const std::string& expectedCoalTimesFile = "")
+{
+  return DecodingParams(arrayRoot, decodingQuantities, "", /*_jobs=*/1000, /*_jobInd=*/8, "array", false, true, false,
+                        false, std::numeric_limits<float>::quiet_NaN(), false, /*_doPosteriorSums=*/true, false,
+                        expectedCoalTimesFile);
+}
+
+} // namespace
+
+TEST_CASE("HMM::decode over a one-site window", "[HMM]")
+{
+  const DecodingParams params(arrayRoot, decodingQuantities);
+  HMM hmm(Data(params), params);
+  const PairObservations obs = hmm.makePairObs(1, 0, 2, 0);
+
+  const std::vector<std::vector<float>> posterior = hmm.decode(obs, 0u, 1u);
+  float sumAtFirstSite = 0.f;
+  for (const std::vector<float>& posteriorOfState : posterior) {
+    sumAtFirstSite += posteriorOfState.at(0);
+  }
+  REQUIRE(sumAtFirstSite == Catch::Approx(1.f));
+
+  REQUIRE_THROWS_AS(hmm.decode(obs, 1u, 1u), std::invalid_argument);
+  REQUIRE_THROWS_AS(hmm.decode(obs, 0u, 1000000u), std::invalid_argument);
+}
+
+TEST_CASE("decodeAll with a job that has no pairs", "[HMM]")
+{
+  // 150 individuals give 2 * 150^2 - 150 = 44,850 pairs, so job 1 of 44,851 has none
+  const DecodingParams params(arrayRoot, decodingQuantities);
+  HMM hmm(Data(params), params);
+  REQUIRE_NOTHROW(hmm.decodeAll(44851, 1));
+}
+
+TEST_CASE("decodeAll throws if it cannot open the FastSMC output file", "[HMM]")
+{
+  DecodingParams params;
+  params.decodingQuantFile = ASMC_DATA_DIR "/decoding_quantities/10-20-2000_CEU.decodingQuantities.gz";
+  params.inFileRoot = ASMC_DATA_DIR "/examples/fastsmc/example";
+  params.outFileRoot = "/nonexistent-directory/out";
+  params.FastSMC = true;
+  params.hashing = true;
+  params.validateParamsFastSMC();
+
+  HMM hmm(Data(params), params);
+  REQUIRE_THROWS_AS(hmm.decodeAll(params.jobs, params.jobInd), std::runtime_error);
+}
+
+TEST_CASE("an expected coalescence times file must have one interval per state", "[HMM]")
+{
+  const asmc::test::TempDirectory temp;
+  const std::string timesFile = temp.file("times.txt").string();
+  {
+    std::ofstream out(timesFile);
+    out << "0\t10\t20\n20\t30\t40\n";
+  }
+  REQUIRE_THROWS_AS(ASMC::ASMC(smallJobParams(timesFile)), std::invalid_argument);
+}
+
+TEST_CASE("decodeAllInJob works on a new ASMC object, and after decodePairs", "[HMM]")
+{
+  // The ASMC constructors turn on per-pair posterior-mean storage, which only decodePairs fills
+  ASMC::ASMC fresh(smallJobParams());
+  const DecodingReturnValues expected = fresh.decodeAllInJob();
+
+  // decodePairs leaves a window and burn-in behind, which decodeAllInJob must not reuse
+  ASMC::ASMC reused(smallJobParams());
+  reused.decodePairs({0ul, 2ul}, {1ul, 3ul}, 100u, 200u, 1.f);
+  const DecodingReturnValues actual = reused.decodeAllInJob();
+
+  REQUIRE(actual.sumOverPairs.rows() == expected.sumOverPairs.rows());
+  REQUIRE(actual.sumOverPairs.cols() == expected.sumOverPairs.cols());
+  REQUIRE((actual.sumOverPairs == expected.sumOverPairs).all());
+}
+
+TEST_CASE("decodePairs with a start and no end decodes to the last site", "[HMM]")
+{
+  const DecodingParams params(arrayRoot, decodingQuantities);
+  ASMC::ASMC toLastSite(params);
+  toLastSite.decodePairs({0ul, 2ul}, {1ul, 3ul}, 6000u, 0u);
+  ASMC::ASMC explicitEnd(params);
+  explicitEnd.decodePairs({0ul, 2ul}, {1ul, 3ul}, 6000u, static_cast<unsigned>(explicitEnd.getNumSites()));
+
+  const auto& expected = explicitEnd.getRefOfResults().perPairPosteriorMeans;
+  const auto& actual = toLastSite.getRefOfResults().perPairPosteriorMeans;
+  REQUIRE(actual.cols() == expected.cols());
+  REQUIRE((actual == expected).all());
+}
 
 TEST_CASE("test hmm functions", "[HMM]")
 {

@@ -80,11 +80,8 @@ vector<float> readExpectedTimesFromIntervalsFile(const char* fileName)
     while (iss >> buf)
       splitString.push_back(buf);
     if (splitString.size() != 3) {
-      cerr << fileName
-           << " should have \"intervalStart\texpectedCoalescentTime\tintervalEnd\" at "
-              "each line."
-           << endl;
-      exit(1);
+      throw std::runtime_error(
+          fmt::format("{} should have \"intervalStart\texpectedCoalescentTime\tintervalEnd\" on each line", fileName));
     }
     expCoalTimes.push_back(StringUtils::stof(splitString[1]));
   }
@@ -324,7 +321,12 @@ void HMM::decodeAll(int jobs, int jobInd)
   auto t0 = std::chrono::high_resolution_clock::now();
   Timer timer;
 
-  resetDecoding();
+  // Decode whole chromosomes with the default burn-in, whatever an earlier decodeHapPairs call left behind
+  std::fill(fromBatch.begin(), fromBatch.end(), 0u);
+  std::fill(toBatch.begin(), toBatch.end(), static_cast<unsigned>(sequenceLength));
+  mCmBurnIn = defaultCmBurnIn;
+  m_fillDecodePairsResults = false;
+  updateOutputStructures();
 
   const vector<Individual>& individuals = data.individuals;
   uint64 lastPercentage = -1;
@@ -333,10 +335,13 @@ void HMM::decodeAll(int jobs, int jobInd)
 
   if (decodingParams.FastSMC) {
     // create IBD output file
-    if (!decodingParams.BIN_OUT) {
-      gzoutIBD = gzopen( (decodingParams.outFileRoot + "." + std::to_string(jobInd) + "." + std::to_string(jobs) + ".FastSMC.ibd.gz").c_str(), "w" );
-    } else {
-      gzoutIBD = gzopen( (decodingParams.outFileRoot + "." + std::to_string(jobInd) + "." + std::to_string(jobs) + ".FastSMC.bibd.gz").c_str(), "wb" );
+    const std::string ibdFile = decodingParams.outFileRoot + "." + std::to_string(jobInd) + "." + std::to_string(jobs) +
+                                (decodingParams.BIN_OUT ? ".FastSMC.bibd.gz" : ".FastSMC.ibd.gz");
+    gzoutIBD = gzopen(ibdFile.c_str(), decodingParams.BIN_OUT ? "wb" : "w");
+    if (gzoutIBD == nullptr) {
+      throw std::runtime_error(fmt::format("Could not open FastSMC output file {}", ibdFile));
+    }
+    if (decodingParams.BIN_OUT) {
       writeBinaryInfoIntoFile();
     }
 
@@ -396,7 +401,8 @@ void HMM::decodeAll(int jobs, int jobInd)
     }
     pairs++;
     currPair = pairs;
-    uint64 percentage = 100 * pairsJob / totPairsJob;
+    // A job can have no pairs, when there are more jobs than pairs
+    uint64 percentage = totPairsJob == 0 ? 100 : 100 * pairsJob / totPairsJob;
     if (percentage != lastPercentage) {
       cout << "\rDecoding progress: " << percentage << "%"
            << "  (" << pairsJob << "/" << totPairsJob << ")" << flush;
@@ -1506,7 +1512,7 @@ void HMM::writePerPairOutput(int actualBatchSize, int paddedBatchSize, const vec
           if (m_storePerPairPosterior) {
             posteriors(batchIdx)(k, offset) = postValue;
           }
-          if (m_storeSumOfPosterior) {
+          if (m_storeSumOfPosterior && m_fillDecodePairsResults) {
             m_decodePairsReturnStruct->sumOfPosteriors(k, offset) += postValue;
           }
         }
@@ -1543,7 +1549,7 @@ void HMM::writePerPairOutput(int actualBatchSize, int paddedBatchSize, const vec
   }
 
   // Store per pair information, if required
-  if (m_storePerPairMAP || m_storePerPairPosteriorMean) {
+  if (m_fillDecodePairsResults && (m_storePerPairMAP || m_storePerPairPosteriorMean)) {
     for (int batchIdx = 0; batchIdx < actualBatchSize; ++batchIdx) {
 
       // Get the index: this is the row we need to write into
@@ -1591,6 +1597,10 @@ vector<vector<float>> HMM::decode(const PairObservations& observations)
 
 vector<vector<float>> HMM::decode(const PairObservations& observations, const unsigned from, const unsigned to)
 {
+  if (from >= to || to > sequenceLength) {
+    throw std::invalid_argument(
+        fmt::format("Require 0 <= from < to <= sequenceLength but got 0 <= {} < {} <= {}", from, to, sequenceLength));
+  }
 
   auto t0 = std::chrono::high_resolution_clock::now();
   vector<vector<float>> forwardOut = forward(observations, from, to);
@@ -1776,7 +1786,8 @@ vector<vector<float>> HMM::backward(const PairObservations& observations, const 
   float lastGeneticPos = data.geneticPositions[to - 1];
   int lastPhysicalPos = data.physicalPositions[to - 1];
 
-  for (long int pos = to - 2; pos >= from; pos--) {
+  // to - 2 is signed: with a one-site window the loop must not run, and unsigned to - 2 would wrap
+  for (long int pos = static_cast<long int>(to) - 2; pos >= static_cast<long int>(from); pos--) {
     // get distances and rates
     float recDistFromPrevious = asmc::roundMorgans(lastGeneticPos - data.geneticPositions[pos], precision, minGenetic);
     // if both samples are carriers, there are two distinguished, otherwise, it's the
@@ -1867,6 +1878,7 @@ void HMM::startDecodePairsResults(const std::vector<unsigned long>& hapIndicesA,
   m_decodePairsReturnStruct->initialise(hapIndicesA, hapIndicesB, numSites, m_decodingQuant.states,
                                         m_storePerPairPosterior, m_storeSumOfPosterior, m_storePerPairPosteriorMean,
                                         m_storePerPairMAP);
+  m_fillDecodePairsResults = true;
 }
 
 void HMM::updateOutputStructures() {
@@ -1885,6 +1897,13 @@ void HMM::updateOutputStructures() {
       if (!expectedCoalTimesFile.empty() && std::filesystem::is_regular_file(expectedCoalTimesFile)) {
         fmt::print("Reading expected coalescent times from {}\n", expectedCoalTimesFile);
         expectedCoalTimes = readExpectedTimesFromIntervalsFile(expectedCoalTimesFile.c_str());
+        // The posterior mean reads one expected time per state
+        if (expectedCoalTimes.size() != static_cast<std::size_t>(states)) {
+          const std::size_t numTimes = expectedCoalTimes.size();
+          expectedCoalTimes.clear();
+          throw std::invalid_argument(fmt::format("{} has {} intervals, but the decoding quantities have {} states",
+                                                  expectedCoalTimesFile, numTimes, states));
+        }
       } else {
         fmt::print("Using expected coalescent times from {}\n", decodingParams.decodingQuantFile);
         expectedCoalTimes = m_decodingQuant.expectedTimes;

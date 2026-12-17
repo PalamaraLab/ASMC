@@ -20,6 +20,31 @@
 
 #include <exception>
 #include <iostream>
+#include <stdexcept>
+
+namespace
+{
+
+/**
+ * The number of sites in [from, to), where to = 0 means the end of the chromosome: the number of columns decodePairs
+ * reports.
+ *
+ * @throws std::runtime_error unless 0 <= from < to <= numSites
+ */
+long int numSitesInWindow(const unsigned from, unsigned to, const int numSites)
+{
+  const auto lastSite = static_cast<unsigned>(numSites);
+  if (to == 0u) {
+    to = lastSite;
+  }
+  if (from >= to || to > lastSite) {
+    throw std::runtime_error(
+        fmt::format("Require 0 <= from < to <= sequenceLength but got 0 <= {} < {} <= {}\n", from, to, lastSite));
+  }
+  return static_cast<long int>(to - from);
+}
+
+} // namespace
 
 ASMC::ASMC::ASMC(DecodingParams params) : mParams{std::move(params)}, mHmm{Data{mParams}, mParams}
 {
@@ -156,8 +181,7 @@ void ASMC::ASMC::decodePairs(const std::vector<unsigned long>& hapIndicesA,
     return;
   }
 
-  const long int seqLen = to > from ? to - from : data().sites;
-  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, seqLen);
+  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, numSitesInWindow(from, to, data().sites));
   mHmm.decodeHapPairs(hapIndicesA, hapIndicesB, from, to, cmBurnIn);
   mHmm.finishDecoding();
   mHmm.getDecodePairsReturnStruct().finaliseCalculations();
@@ -172,8 +196,7 @@ void ASMC::ASMC::decodePairsParallel(const std::vector<unsigned long>& hapIndice
         fmt::format("Vector of A indices ({}) must be the same size as vector of B indices ({}).\n", hapIndicesA.size(),
                     hapIndicesB.size()));
   }
-  const long int seqLen = to > from ? to - from : data().sites;
-  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, seqLen);
+  mHmm.startDecodePairsResults(hapIndicesA, hapIndicesB, numSitesInWindow(from, to, data().sites));
   mHmm.decodeHapPairsParallel(hapIndicesA, hapIndicesB, from, to, cmBurnIn, nThreads);
   mHmm.getDecodePairsReturnStruct().finaliseCalculations();
 }

@@ -114,9 +114,6 @@ TEST_CASE("ASMC regression: posterior sums for one job of decodeAll", "[ASMC_reg
                               false, false, std::numeric_limits<float>::quiet_NaN(), false,
                               /*_doPosteriorSums=*/true, false, "", false, /*_doMajorMinorPosteriorSums=*/true);
   ASMC::ASMC asmc(params);
-  // The ASMC constructors turn on per-pair posterior-mean storage, which decodeAllInJob cannot fill: it throws
-  // std::out_of_range unless storage is turned off first (#57)
-  asmc.setStorePerPairPosteriorMean(false);
   const DecodingReturnValues sums = asmc.decodeAllInJob();
 
   // The sums are sites x states; every 50th site keeps the snapshots small

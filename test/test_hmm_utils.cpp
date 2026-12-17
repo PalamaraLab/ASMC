@@ -18,6 +18,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -332,6 +333,15 @@ TEST_CASE("test HMM utility free functions", "[HmmUtils]")
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 1e-6f) == 6u);
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 1.f) == 6u);
     REQUIRE(asmc::getToPosition(geneticPositions, 6u, 10.f) == 6u);
+  }
+
+  SECTION("a burn-in of 0 cM is allowed, and a negative burn-in throws")
+  {
+    const std::vector<float> geneticPositions = {0.12f, 0.23f, 0.34f};
+    REQUIRE(asmc::getFromPosition(geneticPositions, 1u, 0.f) == 1u);
+    REQUIRE(asmc::getToPosition(geneticPositions, 3u, 0.f) == 3u);
+    REQUIRE_THROWS_AS(asmc::getFromPosition(geneticPositions, 1u, -1.f), std::invalid_argument);
+    REQUIRE_THROWS_AS(asmc::getToPosition(geneticPositions, 1u, -1.f), std::invalid_argument);
   }
 
   SECTION("test combinedIdToIndPlusHap")
