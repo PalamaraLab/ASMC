@@ -178,6 +178,113 @@ TEST_CASE("a map whose positions decrease is rejected", "[Data]")
   }
 }
 
+TEST_CASE("a PLINK map that cannot be read is reported", "[Data]")
+{
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+  const auto readMap = [&input] { return Data(asmc::test::makeTinyAsmcParams(input.root)); };
+
+  SECTION("a row with a missing column")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t200\n1\trs3\t0.3\t300\n");
+    CHECK_THROWS_WITH(readMap(), ContainsSubstring("line 2 contains 3 columns, but line 1 contains 4 columns"));
+  }
+
+  SECTION("too few columns")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\n1\trs2\n1\trs3\n");
+    CHECK_THROWS_WITH(readMap(),
+                      ContainsSubstring("should contain either 3 or 4 tab-separated columns, but contains 2"));
+  }
+
+  SECTION("no genetic positions")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t100\n1\trs2\t200\n1\trs3\t300\n");
+    CHECK_THROWS_WITH(readMap(), ContainsSubstring("to contain a column of genetic positions"));
+  }
+
+  SECTION("a genetic position that is not a number")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\tnot_cM\t200\n1\trs3\t0.3\t300\n");
+    CHECK_THROWS_WITH(readMap(), ContainsSubstring("line 2 column 3: expected floating point but got not_cM"));
+  }
+
+  SECTION("a physical position that is not a number")
+  {
+    asmc::test::writeTextFile(input.mapFile, "1\trs1\t0.0\t100\n1\trs2\t0.1\tnot_bp\n1\trs3\t0.3\t300\n");
+    CHECK_THROWS_WITH(readMap(), ContainsSubstring("line 2 column 4: expected unsigned integer but got not_bp"));
+  }
+}
+
+TEST_CASE("a FastSMC genetic map that cannot be read is reported", "[Data]")
+{
+  asmc::test::TempDirectory temp;
+  const auto mapFile = temp.file("input.gmap");
+
+  SECTION("a row with a missing column")
+  {
+    asmc::test::writeTextFile(mapFile, "100\t1\t0.1\n200\t1\t0.2\n300\t0.3\n");
+    CHECK_THROWS_WITH(asmc::GeneticMap(mapFile.string()),
+                      ContainsSubstring("line 3 contains 2 columns, but the first data row contains 3"));
+  }
+
+  SECTION("a bad second row leaves no way to tell a header from data")
+  {
+    asmc::test::writeTextFile(mapFile, "100\t1\t0.1\n200\t0.2\n300\t1\t0.3\n");
+    CHECK_THROWS_WITH(asmc::GeneticMap(mapFile.string()), ContainsSubstring("should contain at least one data row"));
+  }
+
+  SECTION("a value that is not a number")
+  {
+    asmc::test::writeTextFile(mapFile, "100\t1\t0.1\n200\t1\t0.2\n300\t1\tnot_cM\n");
+    CHECK_THROWS_WITH(asmc::GeneticMap(mapFile.string()), ContainsSubstring("line 3 should contain an unsigned integer "
+                                                                            "physical position in the first column"));
+  }
+
+  SECTION("no data row after the header")
+  {
+    asmc::test::writeTextFile(mapFile, "pos\tchr\tcM\nnot\ta\trow\n");
+    CHECK_THROWS_WITH(asmc::GeneticMap(mapFile.string()), ContainsSubstring("should contain at least one data row"));
+  }
+}
+
+TEST_CASE("a FastSMC genetic map reads the same with or without a header", "[Data]")
+{
+  asmc::test::TempDirectory temp;
+  const auto withHeader = temp.file("header.gmap");
+  const auto withoutHeader = temp.file("noheader.gmap");
+  asmc::test::writeTextFile(withHeader, "pos\tchr\tcM\n100\t1\t0.1\n200\t1\t0.2\n");
+  asmc::test::writeTextFile(withoutHeader, "100\t1\t0.1\n200\t1\t0.2\n");
+
+  const asmc::GeneticMap headed(withHeader.string());
+  const asmc::GeneticMap headless(withoutHeader.string());
+  CHECK(headed.hasHeader());
+  CHECK_FALSE(headless.hasHeader());
+  CHECK(headed.getPhysicalPositions() == std::vector<unsigned long>{100ul, 200ul});
+  CHECK(headed.getPhysicalPositions() == headless.getPhysicalPositions());
+  CHECK(headed.getGeneticPositions() == headless.getGeneticPositions());
+}
+
+TEST_CASE("FastSMC interpolates genetic positions from its map", "[Data]")
+{
+  // Sites before the first map point, between points, on a point and after the last point
+  asmc::test::TempDirectory temp;
+  const auto input = asmc::test::writeTinyAsmcInputRoot(temp);
+  asmc::test::writeTextFile(input.hapFile, "1 rs1 50 A G 0 1 1 0\n"
+                                           "1 rs2 150 A G 1 0 1 0\n"
+                                           "1 rs3 200 A G 0 0 1 1\n"
+                                           "1 rs4 350 A G 0 1 1 1\n");
+  asmc::test::writeTextFile(input.mapFile, "100\t1\t1.0\n200\t1\t2.0\n300\t1\t4.0\n");
+  DecodingParams params(input.root, ASMC_DATA_DIR "/decoding_quantities/10-20-2000_CEU.decodingQuantities.gz", "out",
+                        /*_fastSMC=*/true);
+  params.hashing = false;
+
+  // Data stores positions in Morgans, as floats; the map is in centimorgans
+  const Data data(params);
+  const auto morgans = [](const double cm) { return static_cast<float>(cm / 100.0); };
+  CHECK(data.geneticPositions == std::vector<float>{morgans(1.0), morgans(1.5), morgans(2.0), morgans(4.0)});
+}
+
 TEST_CASE("sites at the same base pair get a finite recombination rate", "[Data]")
 {
   // The second site carries 0.1 cM at the same base pair as the first: the whole distance belongs to the marker

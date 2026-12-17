@@ -32,6 +32,7 @@
 #include <fmt/format.h>
 
 #include "HmmUtils.hpp"
+#include "IbdSegments.hpp"
 #include "Simd.hpp"
 #include "StringUtils.hpp"
 #include "Timer.hpp"
@@ -1335,24 +1336,14 @@ void HMM::writePairIBD(const PairObservations& obs, unsigned int posStart, unsig
 
 void HMM::writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize, const vector<PairObservations>& obsBatch)
 {
+  // The age estimates need each state's posterior summed over the segment; without them only the IBD probability is
+  // read. Both buffers are reused for every pair of the batch.
+  const bool trackPosterior = decodingParams.doPerPairPosteriorMean || decodingParams.doPerPairMAP;
+  const std::size_t numTrackedStates = trackPosterior ? ageThreshold : 0u;
+  std::vector<float> sitePosterior(numTrackedStates);
+  asmc::IbdSegmentTracker segments(numTrackedStates);
+
   for (int v = 0; v < actualBatchSize; v++) {
-    bool isIBD = false, isIBD1 = false, isIBD2 = false,
-         isIBD3 = false; // true if previous position is IBD, false otherwise
-    unsigned int startIBD = 0, startIBD1 = 0, startIBD2 = 0, startIBD3 = 0;
-    unsigned int endIBD = 0, endIBD1 = 0, endIBD2 = 0, endIBD3 = 0;
-    float posteriorIBD = 0; // cumulative posterior on an IBD segment
-    vector<float> posterior;
-    vector<float> sum_posterior_per_state;
-    vector<float> prev_sum_posterior_per_state;
-
-    if (decodingParams.doPerPairPosteriorMean || decodingParams.doPerPairMAP) {
-      for (uint k = 0; k < ageThreshold; k++) {
-        posterior.push_back(0);
-        sum_posterior_per_state.push_back(0);
-        prev_sum_posterior_per_state.push_back(0);
-      }
-    }
-
     if (decodingParams.hashing) {
       // remove these 2 lines if you want the preprocessing step to be less permissive
       // TODO : add a flag for this option
@@ -1360,150 +1351,19 @@ void HMM::writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize, co
       toBatch[v] = endBatch;
     }
 
+    const auto writeSegment = [&](const asmc::IbdSegment& segment) {
+      writePairIBD(obsBatch[v], segment.firstSite, segment.lastSite, segment.ibdProbabilitySum,
+                   segment.summedPosterior);
+    };
+
+    segments.reset();
     for (unsigned int pos = fromBatch[v]; pos < toBatch[v]; pos++) {
-      float sum = 0;
-
-      if (decodingParams.doPerPairPosteriorMean || decodingParams.doPerPairMAP) {
-        for (uint k = 0; k < ageThreshold; k++) {
-          // 64-bit index: pos * states * batch size can exceed 2^32
-          float posterior_pos_state_pair =
-              m_alphaBuffer[(static_cast<long int>(pos) * states + k) * paddedBatchSize + v];
-          posterior[k] = posterior_pos_state_pair;
-          prev_sum_posterior_per_state[k] = sum_posterior_per_state[k];
-          sum_posterior_per_state[k] += posterior_pos_state_pair;
-          if (k < stateThreshold) {
-            sum += posterior_pos_state_pair;
-          }
-        }
-      } else {
-        for (uint k = 0; k < stateThreshold; k++) {
-          float posterior_pos_state_pair =
-              m_alphaBuffer[(static_cast<long int>(pos) * states + k) * paddedBatchSize + v];
-          sum += posterior_pos_state_pair;
-        }
-      }
-
-      if (sum >= 1000 * probabilityThreshold) {
-        if (!isIBD) {
-          startIBD = pos;
-          sum_posterior_per_state = posterior;
-          if (pos > fromBatch[v] && isIBD1) {
-            endIBD1 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD1, endIBD1, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD2) {
-            endIBD2 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD2, endIBD2, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD3) {
-            endIBD3 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD3, endIBD3, posteriorIBD, prev_sum_posterior_per_state);
-          }
-          posteriorIBD = sum;
-        } else {
-          posteriorIBD += sum;
-        }
-        if (pos == toBatch[v] - 1) {
-          endIBD = toBatch[v] - 1;
-          writePairIBD(obsBatch[v], startIBD, endIBD, posteriorIBD, sum_posterior_per_state);
-          posteriorIBD = 0;
-        }
-        isIBD = true;
-        isIBD1 = false, isIBD2 = false, isIBD3 = false;
-      } else if (sum >= 100 * probabilityThreshold) {
-        if (!isIBD1) {
-          startIBD1 = pos;
-          sum_posterior_per_state = posterior;
-          if (pos > fromBatch[v] && isIBD) {
-            endIBD = pos - 1;
-            writePairIBD(obsBatch[v], startIBD, endIBD, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD2) {
-            endIBD2 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD2, endIBD2, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD3) {
-            endIBD3 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD3, endIBD3, posteriorIBD, prev_sum_posterior_per_state);
-          }
-          posteriorIBD = sum;
-        } else {
-          posteriorIBD += sum;
-        }
-        if (pos == toBatch[v] - 1) {
-          endIBD1 = toBatch[v] - 1;
-          writePairIBD(obsBatch[v], startIBD1, endIBD1, posteriorIBD, sum_posterior_per_state);
-          posteriorIBD = 0;
-        }
-        isIBD = false, isIBD2 = false, isIBD3 = false;
-        isIBD1 = true;
-      } else if (sum >= 10 * probabilityThreshold) {
-        if (!isIBD2) {
-          startIBD2 = pos;
-          sum_posterior_per_state = posterior;
-          if (pos > fromBatch[v] && isIBD1) {
-            endIBD1 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD1, endIBD1, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD) {
-            endIBD = pos - 1;
-            writePairIBD(obsBatch[v], startIBD, endIBD, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD3) {
-            endIBD3 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD3, endIBD3, posteriorIBD, prev_sum_posterior_per_state);
-          }
-          posteriorIBD = sum;
-        } else {
-          posteriorIBD += sum;
-        }
-        if (pos == toBatch[v] - 1) {
-          endIBD2 = toBatch[v] - 1;
-          writePairIBD(obsBatch[v], startIBD2, endIBD2, posteriorIBD, sum_posterior_per_state);
-          posteriorIBD = 0;
-        }
-        isIBD = false, isIBD1 = false, isIBD3 = false;
-        isIBD2 = true;
-      } else if (sum >= probabilityThreshold) {
-        if (!isIBD3) {
-          startIBD3 = pos;
-          sum_posterior_per_state = posterior;
-          if (pos > fromBatch[v] && isIBD1) {
-            endIBD1 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD1, endIBD1, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD) {
-            endIBD = pos - 1;
-            writePairIBD(obsBatch[v], startIBD, endIBD, posteriorIBD, prev_sum_posterior_per_state);
-          } else if (pos > fromBatch[v] && isIBD2) {
-            endIBD2 = pos - 1;
-            writePairIBD(obsBatch[v], startIBD2, endIBD2, posteriorIBD, prev_sum_posterior_per_state);
-          }
-          posteriorIBD = sum;
-        } else {
-          posteriorIBD += sum;
-        }
-        if (pos == toBatch[v] - 1) {
-          endIBD3 = toBatch[v] - 1;
-          writePairIBD(obsBatch[v], startIBD3, endIBD3, posteriorIBD, sum_posterior_per_state);
-          posteriorIBD = 0;
-        }
-        isIBD = false, isIBD1 = false, isIBD2 = false;
-        isIBD3 = true;
-      } else {
-        if (isIBD) {
-          endIBD = pos - 1;
-          writePairIBD(obsBatch[v], startIBD, endIBD, posteriorIBD, prev_sum_posterior_per_state);
-          posteriorIBD = 0;
-        } else if (isIBD1) {
-          endIBD1 = pos - 1;
-          writePairIBD(obsBatch[v], startIBD1, endIBD1, posteriorIBD, prev_sum_posterior_per_state);
-          posteriorIBD = 0;
-        } else if (isIBD2) {
-          endIBD2 = pos - 1;
-          writePairIBD(obsBatch[v], startIBD2, endIBD2, posteriorIBD, prev_sum_posterior_per_state);
-          posteriorIBD = 0;
-        } else if (isIBD3) {
-          endIBD3 = pos - 1;
-          writePairIBD(obsBatch[v], startIBD3, endIBD3, posteriorIBD, prev_sum_posterior_per_state);
-          posteriorIBD = 0;
-        }
-        isIBD = false, isIBD1 = false, isIBD2 = false, isIBD3 = false;
-      }
+      const float ibdProbability =
+          asmc::readSitePosterior(m_alphaBuffer, pos, states, paddedBatchSize, v, stateThreshold, sitePosterior);
+      segments.addSite(pos, asmc::ibdClass(ibdProbability, probabilityThreshold), ibdProbability, sitePosterior,
+                       writeSegment);
     }
+    segments.finish(writeSegment);
   }
 }
 

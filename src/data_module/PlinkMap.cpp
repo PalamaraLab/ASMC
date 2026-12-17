@@ -80,7 +80,7 @@ void PlinkMap::readFile() {
           gzclose(gzFile);
           throw std::runtime_error(fmt::format(
               "Error: PLINK map file {} line {} column {}: expected floating point but got {}\n{}\n",
-              mInputFile.string(), 1ul + mGeneticPositions.size(), 1ul + genCol, line.at(physCol), e.what()));
+              mInputFile.string(), 1ul + mGeneticPositions.size(), 1ul + genCol, line.at(genCol), e.what()));
         }
       }
 

@@ -596,6 +596,12 @@ private:
 
   // will eventually write binary output instead of gzipped
   void writePerPairOutput(int actualBatchSize, int paddedBatchSize, const std::vector<PairObservations>& obsBatch);
+
+  /**
+   * Write each pair's IBD segments in a decoded batch: runs of sites in the same IBD class (see asmc::ibdClass and
+   * asmc::IbdSegmentTracker in IbdSegments.hpp). Reads the posteriors from m_alphaBuffer over each pair's
+   * [fromBatch, toBatch), or [startBatch, endBatch) with hashing.
+   */
   void writePerPairOutputFastSMC(int actualBatchSize, int paddedBatchSize,
                                  const std::vector<PairObservations>& obsBatch);
 
